@@ -47,5 +47,16 @@ export function usePeople() {
     [people, ownerOf]
   )
 
-  return { people, me: people.find(p => p.isMe) ?? null, ownerOf, nameOf, firstName }
+  const me = people.find(p => p.isMe) ?? null
+
+  // Visão padrão escolhida no Perfil ('all' | id da pessoa); null = cada tela usa o próprio padrão
+  const defaultScope = useMemo<string | null>(() => {
+    const v = profile?.default_view
+    if (!v) return null
+    if (v === 'all') return 'all'
+    if (v === 'me') return me?.userId ?? null
+    return people.some(p => p.userId === v) ? v : null
+  }, [profile?.default_view, me, people])
+
+  return { people, me, ownerOf, nameOf, firstName, defaultScope }
 }

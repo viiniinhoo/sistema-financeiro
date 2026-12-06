@@ -81,6 +81,8 @@ export interface Profile {
   default_account_id: string | null
   month_start_day: number
   remind_after_days: number
+  // Visão com que as telas abrem: 'all' (Nosso), 'me' (Meu) ou o id da outra pessoa; vazio = padrão de cada tela
+  default_view?: string | null
   created_at: string
   updated_at: string
 }
