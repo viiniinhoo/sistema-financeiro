@@ -1,8 +1,10 @@
 import { supabase } from './supabase'
+import { addMonths } from 'date-fns'
+import { dateForDayInMonth, splitInstallments } from './finance'
 
 export type TransactionInput = {
   householdId: string
-  categoryId: string
+  categoryId: string | null
   description: string
   amount: number
   date: string
@@ -11,6 +13,7 @@ export type TransactionInput = {
   recurrenceRule?: string
   installmentTotal?: number
   createdBy: string
+  createdByUserId?: string | null
   paymentMethod?: string
 }
 
@@ -18,27 +21,26 @@ export async function createTransactionWithInstallments(input: TransactionInput)
   const { installmentTotal = 1, amount, date, householdId } = input
   
   const isInstallment = installmentTotal > 1
-  // we generate a unique group id for installments
+  // id único que liga todas as parcelas da mesma compra
   const groupId = isInstallment ? crypto.randomUUID() : null
-  
-  // If installment, total amount is split (or we could interpret that user provided the total purchase value). As per prompt, users launch the purchase and say total installments.
-  // We will divide the amount.
-  const valuePerInstallment = isInstallment ? amount / installmentTotal : amount
-  
+
+  // O valor informado é o TOTAL da compra: divide em parcelas com centavos exatos
+  // (a diferença de arredondamento vai na 1ª parcela)
+  const values = splitInstallments(amount, installmentTotal)
+
   const transactionsToInsert = []
-  const startDate = new Date(date + 'T12:00:00Z')
-  
+  const startDate = new Date(date + 'T12:00:00')
+  const startDay = startDate.getDate()
+
   for (let i = 1; i <= installmentTotal; i++) {
-    const currentDate = new Date(startDate)
-    currentDate.setMonth(currentDate.getMonth() + (i - 1))
-    
-    const isoDate = currentDate.toISOString().split('T')[0]
-    
+    // Mesmo dia nos meses seguintes; se o mês não tiver esse dia (ex.: 31), usa o último dia
+    const isoDate = dateForDayInMonth(addMonths(startDate, i - 1), startDay)
+
     transactionsToInsert.push({
       household_id: householdId,
-      category_id: input.categoryId,
+      category_id: input.categoryId || null,
       description: isInstallment ? `${input.description} (${i}/${installmentTotal})` : input.description,
-      amount: valuePerInstallment,
+      amount: values[i - 1],
       date: isoDate,
       type: input.type,
       is_recurring: input.isRecurring || false,
@@ -48,6 +50,8 @@ export async function createTransactionWithInstallments(input: TransactionInput)
       installment_group_id: groupId,
       paid: false, 
       created_by: input.createdBy,
+      created_by_user_id: input.createdByUserId ?? null,
+      source: 'manual',
       payment_method: input.paymentMethod || null
     })
   }

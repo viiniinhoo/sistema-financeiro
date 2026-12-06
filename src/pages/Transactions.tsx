@@ -20,7 +20,7 @@ export function Transactions() {
   const creators = useMemo(() => {
     const list = transactions
       .map(t => t.created_by)
-      .filter(Boolean)
+      .filter((name): name is string => Boolean(name))
       .map(name => {
         if (name.includes('@')) {
           return name.split('@')[0]

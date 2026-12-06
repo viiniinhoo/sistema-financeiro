@@ -1,15 +1,17 @@
-import { ArrowRightLeft, LayoutDashboard, Target, Calculator, ListTree, User as UserIcon, BarChart3, Menu, PanelLeftClose, Plus, LayoutGrid, Repeat } from 'lucide-react'
+import { ArrowRightLeft, LayoutDashboard, Calculator, ListTree, User as UserIcon, BarChart3, Menu, PanelLeftClose, Plus, LayoutGrid, Repeat } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AddTransaction } from './AddTransaction'
 import { useUI } from '../contexts/UIContext'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
+import { useProfile } from '../contexts/ProfileContext'
 import { LogOut, X, Mail, User, ShieldCheck, Edit2, Check, RotateCcw } from 'lucide-react'
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { isBottomNavVisible, isAddOpen, setIsAddOpen, setAddType } = useUI()
   const { user } = useAuth()
+  const { updateProfile } = useProfile()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const [isActionMenuOpen, setIsActionMenuOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
@@ -34,6 +36,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         data: { full_name: newName }
       })
       if (error) throw error
+      // Mantém o nome do perfil (usado pelo app e pelo outro membro do lar) igual
+      await updateProfile({ display_name: newName.trim() })
       setIsEditingName(false)
     } catch (err) {
       console.error('Erro ao atualizar nome:', err)
@@ -69,7 +73,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <DesktopNavItem to="/assinaturas" active={location.pathname === '/assinaturas'} icon={<Repeat size={20} />} label="Assinaturas" />
             <DesktopNavItem to="/analise" active={location.pathname === '/analise'} icon={<BarChart3 size={20} />} label="Gráficos" />
             <DesktopNavItem to="/categorias" active={location.pathname === '/categorias'} icon={<ListTree size={20} />} label="Orçamento" />
-            <DesktopNavItem to="/metas" active={location.pathname === '/metas'} icon={<Target size={20} />} label="Metas" />
             <DesktopNavItem to="/calculadora" active={location.pathname === '/calculadora'} icon={<Calculator size={20} />} label="Simulador" />
          </div>
          
@@ -130,9 +133,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <div className="absolute bottom-24 right-6 flex flex-col items-end gap-3 z-[120]">
                   <div className="animate-in slide-in-from-bottom-4 fade-in duration-300 fill-mode-both">
                     <FloatingActionItem to="/assinaturas" onClick={() => setIsActionMenuOpen(false)} icon={<Repeat size={18} />} label="Assinaturas" />
-                  </div>
-                  <div className="animate-in slide-in-from-bottom-4 fade-in duration-300 fill-mode-both delay-[75ms]">
-                    <FloatingActionItem to="/metas" onClick={() => setIsActionMenuOpen(false)} icon={<Target size={18} />} label="Metas" />
                   </div>
                   <div className="animate-in slide-in-from-bottom-4 fade-in duration-300 fill-mode-both delay-[150ms]">
                     <FloatingActionItem to="/analise" onClick={() => setIsActionMenuOpen(false)} icon={<BarChart3 size={18} />} label="Gráficos" />

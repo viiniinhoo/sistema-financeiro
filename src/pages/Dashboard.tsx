@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUI } from '../contexts/UIContext'
 import { LastEntryCard } from '../components/LastEntryCard'
+import { summarize } from '../lib/finance'
 
 export default function Dashboard() {
   const { transactions, categories } = useFinanceData()
@@ -21,19 +22,13 @@ export default function Dashboard() {
       isWithinInterval(new Date(t.date + 'T12:00:00'), { start, end })
     )
 
-    // Monthly Calcs
-    const incomeTotal = monthlyTransactions
-      .filter(t => t.type === 'income')
-      .reduce((acc, t) => acc + (t.amount || 0), 0)
-
-    const expenseTotal = monthlyTransactions
-      .filter(t => t.type === 'expense')
-      .reduce((acc, t) => acc + (t.amount || 0), 0)
+    // Saldo único do sistema: receitas − gastos − investimentos
+    const { income, expense, balance } = summarize(monthlyTransactions)
 
     return {
-      income: incomeTotal,
-      expense: expenseTotal,
-      balance: incomeTotal - expenseTotal,
+      income,
+      expense,
+      balance,
       currentMonthLabel: format(selectedDate, "MMMM yyyy", { locale: ptBR })
     }
   }, [transactions, selectedDate])

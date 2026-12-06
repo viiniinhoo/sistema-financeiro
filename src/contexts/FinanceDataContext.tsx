@@ -1,0 +1,389 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { format } from 'date-fns'
+import { supabase } from '../lib/supabase'
+import { useAuth } from './AuthContext'
+import { useToast } from './ToastContext'
+import { dateForDayInMonth, isInMonth } from '../lib/finance'
+import type {
+  Category,
+  FixedBillView,
+  RecurringItem,
+  SubscriptionView,
+  Transaction,
+} from '../types/finance'
+
+type DeleteScope = 'single' | 'future' | 'all'
+
+type FinanceDataContextType = {
+  transactions: Transaction[]
+  categories: Category[]
+  recurringItems: RecurringItem[]
+  // Visões no formato das telas atuais (Calendário / Assinaturas)
+  fixedBills: FixedBillView[]
+  subscriptions: SubscriptionView[]
+  loading: boolean
+  isSyncing: boolean
+  refreshData: () => Promise<void>
+  isRecurringPaid: (item: { id: string; name: string }, month: Date) => boolean
+  toggleBillPaid: (itemId: string, isPaid: boolean, date: Date) => Promise<void>
+  upsertCategory: (cat: Partial<Category> & { name: string }) => Promise<boolean>
+  deleteCategory: (id: string) => Promise<boolean>
+  deleteTransaction: (id: string, groupId?: string | null, scope?: DeleteScope, currentInstallmentIndex?: number) => Promise<boolean>
+  upsertFixedBill: (bill: Partial<FixedBillView> & { name: string; amount: number }) => Promise<boolean>
+  deleteFixedBill: (id: string) => Promise<boolean>
+  upsertSubscription: (sub: Partial<SubscriptionView> & { name: string; amount: number }) => Promise<boolean>
+  deleteSubscription: (id: string) => Promise<boolean>
+  toggleSubscriptionActive: (id: string, isActive: boolean) => Promise<boolean>
+}
+
+const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
+
+const ERRO_SALVAR = 'Não foi possível salvar. Verifique a conexão e tente de novo.'
+const ERRO_EXCLUIR = 'Não foi possível excluir. Verifique a conexão e tente de novo.'
+
+export function FinanceDataProvider({ children }: { children: React.ReactNode }) {
+  const { householdId, user } = useAuth()
+  const { showToast } = useToast()
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const autoPostRunning = useRef(false)
+
+  const categoryIdByName = useCallback(
+    (name: string | null | undefined) =>
+      name ? categories.find(c => c.name.toLowerCase() === name.toLowerCase())?.id ?? null : null,
+    [categories]
+  )
+
+  // Já existe lançamento deste recorrente no mês? (vínculo novo ou, para dados antigos, pelo nome)
+  const hasPostingInMonth = (txs: Transaction[], item: { id: string; name: string }, month: Date) =>
+    txs.some(
+      t =>
+        isInMonth(t.date, month) &&
+        (t.recurring_item_id === item.id ||
+          (!t.recurring_item_id && t.description.trim().toLowerCase() === item.name.trim().toLowerCase()))
+    )
+
+  // Assinaturas ativas com lançamento automático: lança a do mês atual se ainda não existir
+  const autoPostSubscriptions = async (items: RecurringItem[], txs: Transaction[], cats: Category[], hid: string) => {
+    if (autoPostRunning.current) return
+    autoPostRunning.current = true
+    try {
+      const now = new Date()
+      const toInsert = items
+        .filter(i => i.kind === 'subscription' && i.is_active && i.auto_post)
+        .filter(i => !hasPostingInMonth(txs, i, now))
+        .map(i => ({
+          household_id: hid,
+          description: i.name,
+          amount: Number(i.amount) || 0,
+          type: 'expense' as const,
+          date: dateForDayInMonth(now, i.day),
+          category: i.category,
+          category_id:
+            i.category_id ??
+            (i.category ? cats.find(c => c.name.toLowerCase() === i.category!.toLowerCase())?.id ?? null : null),
+          payment_method: i.payment_method || 'Crédito',
+          account_id: i.account_id,
+          created_by: 'Assinatura',
+          source: 'recurring' as const,
+          recurring_item_id: i.id,
+        }))
+
+      if (toInsert.length === 0) return
+      const { data, error } = await supabase.from('transactions').insert(toInsert).select()
+      if (error) {
+        console.error('Erro ao lançar assinaturas do mês:', error)
+        return
+      }
+      if (data?.length) setTransactions(prev => [...(data as Transaction[]), ...prev])
+    } finally {
+      autoPostRunning.current = false
+    }
+  }
+
+  const refreshData = useCallback(async () => {
+    if (!householdId) {
+      setTransactions([])
+      setCategories([])
+      setRecurringItems([])
+      setLoading(false)
+      return
+    }
+
+    setIsSyncing(true)
+    try {
+      const [transRes, catRes, recRes] = await Promise.all([
+        supabase.from('transactions').select('*').eq('household_id', householdId).order('date', { ascending: false }),
+        supabase.from('categories').select('*').eq('household_id', householdId).order('name'),
+        supabase.from('recurring_items').select('*').eq('household_id', householdId).order('day'),
+      ])
+
+      const firstError = transRes.error || catRes.error || recRes.error
+      if (firstError) {
+        console.error('Erro ao carregar dados:', firstError)
+        showToast('Não foi possível carregar os dados. Puxe para atualizar ou tente mais tarde.', 'error')
+        return
+      }
+
+      const txs = (transRes.data ?? []) as Transaction[]
+      const cats = (catRes.data ?? []) as Category[]
+      const recs = (recRes.data ?? []) as RecurringItem[]
+      setTransactions(txs)
+      setCategories(cats)
+      setRecurringItems(recs)
+
+      await autoPostSubscriptions(recs, txs, cats, householdId)
+    } finally {
+      setIsSyncing(false)
+      setLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [householdId, showToast])
+
+  useEffect(() => {
+    setLoading(true)
+    refreshData()
+  }, [refreshData])
+
+  // Atualiza ao voltar para o app (ex.: a outra pessoa cadastrou algo)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshData()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [refreshData])
+
+  // ---------------------------------------------------------------------
+  // Recorrentes: pago / não pago
+  // ---------------------------------------------------------------------
+  const isRecurringPaid = useCallback(
+    (item: { id: string; name: string }, month: Date) => hasPostingInMonth(transactions, item, month),
+    [transactions]
+  )
+
+  const toggleBillPaid = async (itemId: string, isPaid: boolean, date: Date) => {
+    const item = recurringItems.find(r => r.id === itemId)
+    if (!item || !householdId) return
+
+    if (isPaid) {
+      const { error } = await supabase.from('transactions').insert({
+        household_id: householdId,
+        description: item.name,
+        amount: Number(item.amount) || 0,
+        type: 'expense',
+        date: format(date, 'yyyy-MM-dd'),
+        category: item.category,
+        category_id: item.category_id ?? categoryIdByName(item.category),
+        payment_method: item.payment_method,
+        account_id: item.account_id,
+        created_by_user_id: user?.id ?? null,
+        source: 'recurring',
+        recurring_item_id: item.id,
+      })
+      if (error) {
+        showToast(ERRO_SALVAR, 'error')
+        return
+      }
+    } else {
+      const inMonth = transactions.filter(
+        t =>
+          isInMonth(t.date, date) &&
+          (t.recurring_item_id === item.id ||
+            (!t.recurring_item_id && t.description.trim().toLowerCase() === item.name.trim().toLowerCase()))
+      )
+      const target = inMonth[0]
+      if (target) {
+        const { error } = await supabase.from('transactions').delete().eq('id', target.id)
+        if (error) {
+          showToast(ERRO_EXCLUIR, 'error')
+          return
+        }
+      }
+    }
+    await refreshData()
+  }
+
+  // ---------------------------------------------------------------------
+  // Categorias
+  // ---------------------------------------------------------------------
+  const upsertCategory: FinanceDataContextType['upsertCategory'] = async cat => {
+    if (!householdId) return false
+    const payload = {
+      name: cat.name,
+      icon: cat.icon ?? null,
+      budget_limit: Number(cat.budget_limit) || 0,
+      type: cat.type || 'expense',
+    }
+    const res = cat.id
+      ? await supabase.from('categories').update(payload).eq('id', cat.id)
+      : await supabase.from('categories').insert({ ...payload, household_id: householdId })
+    if (res.error) {
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const deleteCategory = async (id: string) => {
+    const { error } = await supabase.from('categories').delete().eq('id', id)
+    if (error) {
+      showToast(ERRO_EXCLUIR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  // ---------------------------------------------------------------------
+  // Lançamentos
+  // ---------------------------------------------------------------------
+  const deleteTransaction: FinanceDataContextType['deleteTransaction'] = async (
+    id,
+    groupId,
+    scope = 'single',
+    currentInstallmentIndex
+  ) => {
+    let query = supabase.from('transactions').delete()
+    if (groupId && scope === 'all') {
+      query = query.eq('installment_group_id', groupId)
+    } else if (groupId && scope === 'future' && currentInstallmentIndex) {
+      query = query.eq('installment_group_id', groupId).gte('installment_current', currentInstallmentIndex)
+    } else {
+      query = query.eq('id', id)
+    }
+    if (householdId) query = query.eq('household_id', householdId)
+
+    const { error } = await query
+    if (error) {
+      showToast(ERRO_EXCLUIR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  // ---------------------------------------------------------------------
+  // Recorrentes (contas fixas e assinaturas) — gravam em recurring_items
+  // ---------------------------------------------------------------------
+  const saveRecurring = async (id: string | undefined, payload: Partial<RecurringItem>) => {
+    if (!householdId) return false
+    const res = id
+      ? await supabase.from('recurring_items').update(payload).eq('id', id)
+      : await supabase
+          .from('recurring_items')
+          .insert({ ...payload, household_id: householdId, created_by_user_id: user?.id ?? null })
+    if (res.error) {
+      console.error('Erro ao salvar recorrente:', res.error)
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const deleteRecurring = async (id: string) => {
+    const { error } = await supabase.from('recurring_items').delete().eq('id', id)
+    if (error) {
+      showToast(ERRO_EXCLUIR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const upsertFixedBill: FinanceDataContextType['upsertFixedBill'] = bill =>
+    saveRecurring(bill.id, {
+      kind: 'bill',
+      name: bill.name,
+      amount: Number(bill.amount) || 0,
+      day: Number(bill.due_day) || 1,
+      category: bill.category ?? null,
+      category_id: categoryIdByName(bill.category),
+    })
+
+  const upsertSubscription: FinanceDataContextType['upsertSubscription'] = sub =>
+    saveRecurring(sub.id, {
+      kind: 'subscription',
+      name: sub.name,
+      amount: Number(sub.amount) || 0,
+      day: Number(sub.billing_day) || 1,
+      category: sub.category ?? null,
+      category_id: categoryIdByName(sub.category),
+      icon: sub.icon || '💳',
+      is_active: sub.is_active ?? true,
+      auto_post: true,
+      payment_method: 'Crédito',
+    })
+
+  const toggleSubscriptionActive = async (id: string, isActive: boolean) => {
+    const { error } = await supabase.from('recurring_items').update({ is_active: isActive }).eq('id', id)
+    if (error) {
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const fixedBills = useMemo<FixedBillView[]>(
+    () =>
+      recurringItems
+        .filter(r => r.kind === 'bill')
+        .map(r => ({ id: r.id, name: r.name, amount: Number(r.amount), due_day: r.day, category: r.category })),
+    [recurringItems]
+  )
+
+  const subscriptions = useMemo<SubscriptionView[]>(
+    () =>
+      recurringItems
+        .filter(r => r.kind === 'subscription')
+        .map(r => ({
+          id: r.id,
+          name: r.name,
+          amount: Number(r.amount),
+          billing_day: r.day,
+          category: r.category,
+          icon: r.icon,
+          is_active: r.is_active,
+        })),
+    [recurringItems]
+  )
+
+  return (
+    <FinanceDataContext.Provider
+      value={{
+        transactions,
+        categories,
+        recurringItems,
+        fixedBills,
+        subscriptions,
+        loading,
+        isSyncing,
+        refreshData,
+        isRecurringPaid,
+        toggleBillPaid,
+        upsertCategory,
+        deleteCategory,
+        deleteTransaction,
+        upsertFixedBill,
+        deleteFixedBill: deleteRecurring,
+        upsertSubscription,
+        deleteSubscription: deleteRecurring,
+        toggleSubscriptionActive,
+      }}
+    >
+      {children}
+    </FinanceDataContext.Provider>
+  )
+}
+
+export function useFinanceDataContext() {
+  const ctx = useContext(FinanceDataContext)
+  if (!ctx) throw new Error('useFinanceData precisa estar dentro de <FinanceDataProvider>')
+  return ctx
+}

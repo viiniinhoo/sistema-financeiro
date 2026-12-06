@@ -1,11 +1,11 @@
 import { Calendar, ChevronLeft, ChevronRight, Plus, Trash2, X, CheckCircle2, Circle, Clock } from 'lucide-react'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { useState, useMemo } from 'react'
-import { format, startOfMonth, endOfMonth, isWithinInterval, addMonths, subMonths } from 'date-fns'
+import { format, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
 export function FixedBills() {
-  const { fixedBills, transactions, categories, isSyncing, toggleBillPaid, deleteFixedBill, upsertFixedBill } = useFinanceData()
+  const { fixedBills, categories, isSyncing, toggleBillPaid, deleteFixedBill, upsertFixedBill, isRecurringPaid } = useFinanceData()
   const [selectedDay, setSelectedDay] = useState(new Date().getDate())
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [editingBill, setEditingBill] = useState<any>(null)
@@ -82,15 +82,7 @@ export function FixedBills() {
 
         <div className="grid grid-cols-1 gap-2.5">
           {(billsByDay[selectedDay] || []).map((bill: any) => {
-            const description = bill.name
-            const start = startOfMonth(selectedDate)
-            const end = endOfMonth(selectedDate)
-            
-            const isPaid = transactions.some(t => {
-              const isNameMatch = t.description === description
-              const isInMonth = isWithinInterval(new Date(t.date + 'T12:00:00'), { start, end })
-              return isNameMatch && isInMonth
-            })
+            const isPaid = isRecurringPaid(bill, selectedDate)
 
             return (
               <BillCard 
@@ -133,24 +125,12 @@ export function FixedBills() {
                       <button 
                         onClick={(e) => {
                           e.stopPropagation()
-                          const description = bill.name
-                          const start = startOfMonth(selectedDate)
-                          const end = endOfMonth(selectedDate)
-                          const isPaid = transactions.some(t => 
-                            t.description === description && 
-                            isWithinInterval(new Date(t.date + 'T12:00:00'), { start, end })
-                          )
+                          const isPaid = isRecurringPaid(bill, selectedDate)
                           toggleBillPaid(bill.id, !isPaid, selectedDate)
                         }}
                         className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 hover:bg-slate-100 transition-colors"
                       >
-                         {transactions.some(t => 
-                            t.description === bill.name && 
-                            isWithinInterval(new Date(t.date + 'T12:00:00'), { 
-                              start: startOfMonth(selectedDate), 
-                              end: endOfMonth(selectedDate) 
-                            })
-                         ) ? <CheckCircle2 size={18} className="text-emerald-500" /> : <Circle size={18} />}
+                         {isRecurringPaid(bill, selectedDate) ? <CheckCircle2 size={18} className="text-emerald-500" /> : <Circle size={18} />}
                       </button>
                       <div>
                          <p className="text-sm font-bold text-slate-800">{bill.name}</p>

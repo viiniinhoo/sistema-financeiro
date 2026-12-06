@@ -73,7 +73,7 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
             description,
             amount: parseFloat(amount),
             date,
-            category_id: selectedCategory?.id,
+            category_id: selectedCategory?.id ?? null,
             type: type,
             payment_method: paymentMethod
           },
@@ -84,14 +84,15 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
       } else {
         const res = await createTransactionWithInstallments({
           householdId: householdId!,
-          categoryId: selectedCategory?.id || categories[0]?.id || '',
+          categoryId: selectedCategory?.id || null,
           description,
           amount: parseFloat(amount),
           date,
           type: type as 'income' | 'expense' | 'investment',
           installmentTotal: installments,
           paymentMethod: paymentMethod,
-          createdBy: user?.user_metadata?.full_name || user?.email || 'Anonymous'
+          createdBy: user?.user_metadata?.full_name || user?.email || 'Anonymous',
+          createdByUserId: user?.id ?? null
         })
         if (res.error) throw res.error
       }

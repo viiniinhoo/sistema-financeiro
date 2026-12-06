@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useProfile } from './ProfileContext'
 
 type UIContextType = {
   showValues: boolean
@@ -26,14 +27,17 @@ export const UIProvider = ({ children }: { children: React.ReactNode }) => {
   const [isBottomNavVisible, setBottomNavVisible] = useState(true)
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [addType, setAddType] = useState<'income' | 'expense' | 'investment'>('expense')
-  const [showValues, setShowValues] = useState<boolean>(() => {
-    const saved = localStorage.getItem('ui_show_values')
-    return saved !== null ? JSON.parse(saved) : false
-  })
+  const { profile } = useProfile()
+  const [showValues, setShowValues] = useState(false)
+  const appliedForUser = useRef<string | null>(null)
 
+  // Ao abrir o app, os valores começam ocultos ou visíveis conforme a preferência da pessoa
   useEffect(() => {
-    localStorage.setItem('ui_show_values', JSON.stringify(showValues))
-  }, [showValues])
+    if (profile && appliedForUser.current !== profile.user_id) {
+      appliedForUser.current = profile.user_id
+      setShowValues(!profile.hide_values_default)
+    }
+  }, [profile])
 
   const toggleShowValues = () => setShowValues(prev => !prev)
 
