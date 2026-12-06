@@ -14,7 +14,7 @@ import type { Transaction } from '../types/finance'
 // Caixa de revisão do Open Finance: nada entra nas contas sem passar por aqui.
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
 export function Review() {
-  const { pendingImports, transactions, categories, accounts, reviewImports } = useFinanceData()
+  const { pendingImports, ignoredImports, transactions, categories, accounts, reviewImports } = useFinanceData()
   const { people, me, ownerOf, nameOf, defaultScope } = usePeople()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -51,8 +51,31 @@ export function Review() {
     return map
   }, [items, transactions, ownerOf])
 
+  // Transferência entre o casal (ex.: Pix da Katy para o Vinicius): saída de um e entrada do outro,
+  // mesmo valor, até 1 dia de diferença, os dois vindos do banco. Não é gasto nem receita: ignorar os dois lados
+  const transferOf = useMemo(() => {
+    const map = new Map<string, Transaction>()
+    const imported = [...pendingImports, ...ignoredImports, ...transactions.filter(t => t.source === 'open_finance')]
+    for (const p of items) {
+      const who = ownerOf(p)
+      if (!who || p.type === 'investment') continue
+      const hit = imported.find(
+        t =>
+          t.id !== p.id &&
+          t.type !== p.type &&
+          t.type !== 'investment' &&
+          ownerOf(t) &&
+          ownerOf(t) !== who &&
+          Math.abs(Number(t.amount) - Number(p.amount)) < 0.01 &&
+          Math.abs(differenceInCalendarDays(parseTxDate(t.date), parseTxDate(p.date))) <= 1
+      )
+      if (hit) map.set(p.id, hit)
+    }
+    return map
+  }, [items, pendingImports, ignoredImports, transactions, ownerOf])
+
   const catOf = (t: Transaction) => cats[t.id] ?? t.category_id ?? ''
-  const safe = items.filter(t => !dupOf.has(t.id) && !t.notes)
+  const safe = items.filter(t => !dupOf.has(t.id) && !transferOf.has(t.id) && !t.notes)
 
   const confirm = async (list: Transaction[]) => {
     setBusy(true)
@@ -116,7 +139,8 @@ export function Review() {
 
             <div className="space-y-2.5 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
               {items.map(t => {
-                const dup = dupOf.get(t.id)
+                const transfer = transferOf.get(t.id)
+                const dup = transfer ? undefined : dupOf.get(t.id)
                 const usable = categories.filter(c => !c.is_archived && c.type === (t.type === 'income' ? 'income' : 'expense'))
                 return (
                   <Card key={t.id} className="p-4">
@@ -141,11 +165,13 @@ export function Review() {
                       />
                     </div>
 
-                    {(dup || t.notes) && (
+                    {(transfer || dup || t.notes) && (
                       <div className="mt-3 rounded-xl bg-warn-soft border border-warn-line text-warn text-xs px-3 py-2 flex gap-2">
                         <AlertTriangle size={15} className="shrink-0 mt-px" />
                         <span>
-                          {dup
+                          {transfer
+                            ? `Parece transferência entre vocês: ${t.type === 'expense' ? 'entrada' : 'saída'} de ${nameOf(transfer)} em ${format(parseTxDate(transfer.date), 'dd/MM')}. Ignore os dois lados.`
+                            : dup
                             ? `Parece já lançado: “${cleanDescription(dup.description)}” em ${format(parseTxDate(dup.date), 'dd/MM')}.`
                             : t.notes}
                         </span>
@@ -172,7 +198,7 @@ export function Review() {
                         onClick={() => ignore(t)}
                         className={cx(
                           'h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50',
-                          dup || t.notes ? 'bg-warn-soft text-warn' : 'bg-surface-2 text-muted'
+                          transfer || dup || t.notes ? 'bg-warn-soft text-warn' : 'bg-surface-2 text-muted'
                         )}
                       >
                         <X size={16} /> Ignorar
