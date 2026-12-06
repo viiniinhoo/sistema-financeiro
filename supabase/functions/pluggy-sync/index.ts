@@ -229,6 +229,31 @@ async function syncConnection(
         }
       })
 
+    // Parcela 2 em diante que o app já criou (ao confirmar a 1ª): não importa de novo,
+    // só marca a parcela do app com o código do banco para não voltar a aparecer
+    const toInsert: typeof rows = []
+    for (const r of rows) {
+      if (r.installment_current && r.installment_current > 1 && r.installment_total) {
+        const { data: planned } = await db
+          .from('transactions')
+          .select('id, amount')
+          .eq('account_id', acc.appId)
+          .eq('installment_current', r.installment_current)
+          .eq('installment_total', r.installment_total)
+          .is('external_id', null)
+          .neq('status', 'ignored')
+          .not('installment_group_id', 'is', null)
+        const match = (planned ?? []).find(p => Math.abs(Number(p.amount) - r.amount) < 0.01)
+        if (match) {
+          await db.from('transactions').update({ external_id: r.external_id }).eq('id', match.id)
+          continue
+        }
+      }
+      toInsert.push(r)
+    }
+    rows.length = 0
+    rows.push(...toInsert)
+
     for (let i = 0; i < rows.length; i += 200) {
       const { error } = await db.from('transactions').insert(rows.slice(i, i + 200))
       if (error) throw error

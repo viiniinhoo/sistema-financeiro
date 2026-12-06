@@ -208,6 +208,15 @@ export function Review() {
                       </div>
                     )}
 
+                    {!transfer && !dup && (t.installment_total ?? 0) > 1 && (t.installment_current ?? 0) < (t.installment_total ?? 0) && (
+                      <p className="mt-2 text-xs text-muted">
+                        Compra em {t.installment_total}x: ao confirmar,{' '}
+                        {(t.installment_current ?? 0) + 1 === t.installment_total
+                          ? `a parcela ${t.installment_total} entra no próximo mês.`
+                          : `as parcelas ${(t.installment_current ?? 0) + 1} a ${t.installment_total} entram nos próximos meses.`}
+                      </p>
+                    )}
+
                     <div className="flex gap-2 mt-3">
                       <select
                         aria-label="Categoria"
