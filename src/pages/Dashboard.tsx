@@ -90,7 +90,7 @@ export default function Dashboard() {
 
         <div className="md:grid md:grid-cols-2 md:gap-6 md:items-start">
           <div>
-            {isSameMonth(month, new Date()) && <AlertsCard />}
+            {isSameMonth(month, new Date()) && <AlertsCard scope={scope} />}
 
             {/* Saldo do mês */}
             <div className="rounded-3xl bg-hero border border-hero-line p-5 mb-5 text-white anim-pop">

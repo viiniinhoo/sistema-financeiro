@@ -12,54 +12,70 @@ import { Card, IconTile } from './ui'
 
 type Alert = { key: string; tone: 'warn' | 'expense'; icon: React.ReactNode; text: string; to: string }
 
-// Avisos do dia no Início: dias sem cadastrar, vencimentos próximos, orçamento estourando, fatura vencendo
-export function AlertsCard() {
+// Avisos do dia no Início: dias sem cadastrar, vencimentos próximos, orçamento estourando, fatura vencendo.
+// Seguem o seletor do Início: `scope` = 'all' (Nosso) ou o id da pessoa (Meu / nome dela).
+export function AlertsCard({ scope = 'all' }: { scope?: string }) {
   const { transactions, balanceTransactions, pendingImports, categories, recurringItems, accounts, isRecurringPaid } = useFinanceData()
   const { profile } = useProfile()
-  const { me, ownerOf } = usePeople()
+  const { people, me, ownerOf } = usePeople()
   const { showValues } = useUI()
   const navigate = useNavigate()
 
   const alerts = useMemo<Alert[]>(() => {
     const now = new Date()
     const list: Alert[] = []
-    // 0) Meus importados do banco esperando revisão (cada um revisa os próprios)
-    const myPending = me ? pendingImports.filter(t => ownerOf(t) === me.userId).length : pendingImports.length
-    if (myPending) {
+    const isAll = scope === 'all'
+    const isMe = scope === me?.userId
+    const nameOf = (id: string) => people.find(p => p.userId === id)?.name ?? 'Alguém'
+    // "do seu banco" / "do banco da Katy" / "do banco"
+    const whose = isAll ? '' : isMe ? ' seu' : ` de ${nameOf(scope)}`
+
+    // 0) Importados do banco esperando revisão
+    const pending = isAll ? pendingImports.length : pendingImports.filter(t => ownerOf(t) === scope).length
+    if (pending) {
       list.push({
         key: 'review',
         tone: 'warn',
         icon: <Inbox size={18} />,
-        text: `${myPending} lançamento${myPending > 1 ? 's' : ''} do seu banco para revisar.`,
+        text: `${pending} lançamento${pending > 1 ? 's' : ''} ${isAll ? 'do banco' : isMe ? 'do seu banco' : `do banco${whose}`} para revisar.`,
         to: '/revisar',
       })
     }
     const money = (v: number) => (showValues ? formatBRL(v) : 'R$ •••')
 
-    // 1) Eu sem cadastrar há X dias
+    // 1) Dias sem cadastrar à mão (Nosso: cada pessoa; Meu / nome: só ela)
     const remind = profile?.remind_after_days ?? 3
-    if (me) {
-      const mine = transactions.filter(
-        t => t.source !== 'recurring' && t.created_by?.toLowerCase() !== 'assinatura' && ownerOf(t) === me.userId && t.created_at
+    for (const p of people.filter(p => isAll || p.userId === scope)) {
+      const theirs = transactions.filter(
+        t =>
+          t.source !== 'recurring' &&
+          t.source !== 'open_finance' &&
+          t.created_by?.toLowerCase() !== 'assinatura' &&
+          ownerOf(t) === p.userId &&
+          t.created_at
       )
-      const last = mine.reduce<string | null>((m, t) => (!m || t.created_at > m ? t.created_at : m), null)
-      if (last) {
-        const days = differenceInCalendarDays(now, new Date(last))
-        if (days >= remind) {
-          list.push({
-            key: 'stale',
-            tone: 'warn',
-            icon: <History size={18} />,
-            text: `Você está há ${days} dias sem cadastrar. Que tal pôr o extrato em dia?`,
-            to: '/transacoes',
-          })
-        }
+      const last = theirs.reduce<string | null>((m, t) => (!m || t.created_at > m ? t.created_at : m), null)
+      if (!last) continue
+      const days = differenceInCalendarDays(now, new Date(last))
+      if (days >= remind) {
+        list.push({
+          key: `stale-${p.userId}`,
+          tone: 'warn',
+          icon: <History size={18} />,
+          text: p.isMe
+            ? `Você está há ${days} dias sem cadastrar. Que tal pôr o extrato em dia?`
+            : `${p.name} está há ${days} dias sem cadastrar.`,
+          to: '/transacoes',
+        })
       }
     }
 
     // 2) Contas fixas atrasadas ou vencendo nos próximos 3 dias
+    // Na visão de uma pessoa: só as contas dela (criadas por ela ou ligadas a uma conta dela)
+    const ownerOfAccount = (id: string | null) => accounts.find(a => a.id === id)?.owner_user_id ?? null
     const due = recurringItems
       .filter(r => r.is_active && r.kind === 'bill' && !isRecurringPaid(r, now))
+      .filter(r => isAll || r.created_by_user_id === scope || ownerOfAccount(r.account_id) === scope)
       .map(r => ({ r, days: differenceInCalendarDays(parseTxDate(dateForDayInMonth(now, r.day)), now) }))
       .filter(x => x.days <= 3)
     const late = due.filter(x => x.days < 0)
@@ -87,8 +103,8 @@ export function AlertsCard() {
       })
     }
 
-    // 3) Categorias com 90% ou mais do limite no mês
-    const monthTx = transactions.filter(t => t.type === 'expense' && isInMonth(t.date, now))
+    // 3) Categorias com 90% ou mais do limite no mês (o limite é do casal: só em Nosso)
+    const monthTx = isAll ? transactions.filter(t => t.type === 'expense' && isInMonth(t.date, now)) : []
     const hot = categories
       .filter(c => c.type === 'expense' && !c.is_archived && c.budget_limit > 0)
       .map(c => ({
@@ -115,7 +131,7 @@ export function AlertsCard() {
     }
 
     // 4) Faturas fechadas vencendo em até 3 dias
-    for (const card of accounts.filter(a => a.type === 'credit_card' && !a.is_archived)) {
+    for (const card of accounts.filter(a => a.type === 'credit_card' && !a.is_archived && (isAll || a.owner_user_id === scope))) {
       const { closed } = cardInvoices(card, balanceTransactions)
       const days = differenceInCalendarDays(parseTxDate(closed.due), now)
       if (closed.total > 0 && days >= 0 && days <= 3) {
@@ -129,7 +145,7 @@ export function AlertsCard() {
       }
     }
     return list
-  }, [transactions, balanceTransactions, pendingImports, categories, recurringItems, accounts, isRecurringPaid, profile, me, ownerOf, showValues])
+  }, [scope, people, transactions, balanceTransactions, pendingImports, categories, recurringItems, accounts, isRecurringPaid, profile, me, ownerOf, showValues])
 
   if (alerts.length === 0) return null
 
