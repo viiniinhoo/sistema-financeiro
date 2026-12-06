@@ -15,14 +15,14 @@ import type { Transaction } from '../types/finance'
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
 export function Review() {
   const { pendingImports, transactions, categories, accounts, reviewImports } = useFinanceData()
-  const { people, me, ownerOf, nameOf } = usePeople()
+  const { people, me, ownerOf, nameOf, defaultScope } = usePeople()
   const { showToast } = useToast()
   const navigate = useNavigate()
   const [cats, setCats] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   // Visão: abre em "Meu" (cada um revisa os próprios); dá para ver os da outra pessoa ou os do casal
   const [picked, setPicked] = useState<string | null>(null)
-  const scope = picked ?? me?.userId ?? 'all'
+  const scope = picked ?? defaultScope ?? me?.userId ?? 'all'
 
   const items = useMemo(
     () =>

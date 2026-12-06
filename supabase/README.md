@@ -14,6 +14,7 @@ se algo não bater, nada é gravado.
 | 3b | `migrations/03b_reverter_regras.sql` | Emergência: desfaz o 3 | Só regras de acesso |
 | 4 | `migrations/04_sincronizar_recorrentes.sql` | Mantém recorrentes em dia com as tabelas antigas | Só acrescenta |
 | 5 | `migrations/05_open_finance_importacao.sql` | Data de corte e último erro nas conexões; status `ignored` nos lançamentos | Só acrescenta |
+| 6 | `migrations/06_visao_padrao.sql` | Visão com que as telas abrem (Nosso / Meu / outra pessoa), por perfil | Só acrescenta |
 
 ## Open Finance (função `pluggy-sync`)
 

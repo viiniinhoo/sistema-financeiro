@@ -21,7 +21,7 @@ type Form = Partial<Account> & { balanceText: string; limitText: string; closing
 
 export function Accounts() {
   const { accounts, transactions, balanceTransactions, upsertAccount } = useFinanceData()
-  const { people } = usePeople()
+  const { people, defaultScope } = usePeople()
   const { showToast } = useToast()
   const [form, setForm] = useState<Form | null>(null)
   const [open, setOpen] = useState<Account | null>(null)
@@ -29,7 +29,8 @@ export function Accounts() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   // Visão: Nosso (tudo) / Meu / da outra pessoa. As contas "do casal" só aparecem em Nosso
-  const [scope, setScope] = useState<string>('all')
+  const [picked, setScope] = useState<string | null>(null)
+  const scope = picked ?? defaultScope ?? 'all'
 
   const visible = scope === 'all' ? accounts : accounts.filter(a => a.owner_user_id === scope)
   const active = visible.filter(a => !a.is_archived)

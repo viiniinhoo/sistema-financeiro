@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useProfile } from '../contexts/ProfileContext'
 import { useToast } from '../contexts/ToastContext'
 import { useFinanceData } from '../hooks/useFinanceData'
+import { usePeople } from '../hooks/usePeople'
 import { Button, Card, Page, Segmented, Switch, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { ThemePreference } from '../types/finance'
@@ -17,6 +18,7 @@ type Member = { user_id: string; role: 'owner' | 'member' }
 export function Settings() {
   const { user, householdId } = useAuth()
   const { profile, members: profiles, updateProfile } = useProfile()
+  const { people } = usePeople()
   const { showToast } = useToast()
   const { accounts } = useFinanceData()
   const [homeDraft, setHomeDraft] = useState<string | null>(null)
@@ -164,6 +166,19 @@ export function Settings() {
           <Row label="Ocultar valores ao abrir" hint="Os valores começam escondidos; toque no olho para ver.">
             <Switch checked={profile.hide_values_default} onChange={v => updateProfile({ hide_values_default: v })} />
           </Row>
+          {people.length > 1 && (
+            <Row label="Visão ao abrir" hint="Com qual visão o Início, Contas e cartões e Revisar importados abrem. Dá para trocar na hora pelo seletor.">
+              <Segmented
+                value={profile.default_view ?? ''}
+                onChange={v => updateProfile({ default_view: v })}
+                className="w-[220px]"
+                options={[
+                  { value: 'all', label: 'Nosso' },
+                  ...people.map(p => ({ value: p.isMe ? 'me' : p.userId, label: p.isMe ? 'Meu' : p.name })),
+                ]}
+              />
+            </Row>
+          )}
         </Group>
 
         <Group title="Lançamentos">

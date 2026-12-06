@@ -19,9 +19,10 @@ import type { Category, Transaction } from '../types/finance'
 export default function Dashboard() {
   const { transactions, categories, recurringItems, isRecurringPaid } = useFinanceData()
   const { month, setMonth } = useUI()
-  const { people, ownerOf } = usePeople()
+  const { people, ownerOf, defaultScope } = usePeople()
   const navigate = useNavigate()
-  const [scope, setScope] = useState<string>('all')
+  const [picked, setScope] = useState<string | null>(null)
+  const scope = picked ?? defaultScope ?? 'all'
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [openCategory, setOpenCategory] = useState<Category | null>(null)
 
