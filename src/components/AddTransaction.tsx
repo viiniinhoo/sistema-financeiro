@@ -6,7 +6,9 @@ import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
 import { useProfile } from '../contexts/ProfileContext'
 import { useToast } from '../contexts/ToastContext'
-import { formatBRL, parseAmount, splitInstallments } from '../lib/finance'
+import { formatBRL, parseAmount, parseTxDate, splitInstallments } from '../lib/finance'
+import { invoiceDueFor } from '../lib/accounts'
+import { format } from 'date-fns'
 import { Button, Segmented, Sheet } from './ui'
 import { cx, inputClass } from './ui/styles'
 import type { Transaction, TransactionType } from '../types/finance'
@@ -20,7 +22,7 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
   const { user, householdId } = useAuth()
   const { profile } = useProfile()
   const { showToast } = useToast()
-  const { refreshData, categories, deleteTransaction } = useFinanceData()
+  const { refreshData, categories, deleteTransaction, accounts, categoryRules } = useFinanceData()
   const editing = editingTransaction ?? null
 
   const [type, setType] = useState<TransactionType>(editing?.type || addType || 'expense')
@@ -32,6 +34,12 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
   const [paymentMethod, setPaymentMethod] = useState<string>(
     editing?.payment_method || profile?.default_payment_method || 'Pix'
   )
+  const activeAccounts = accounts.filter(a => !a.is_archived || a.id === editing?.account_id)
+  const [accountId, setAccountId] = useState<string | null>(() => {
+    if (editing) return editing.account_id
+    const def = profile?.default_account_id
+    return def && accounts.some(a => a.id === def && !a.is_archived) ? def : null
+  })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [confirm, setConfirm] = useState<null | 'delete' | 'editScope'>(null)
 
@@ -45,10 +53,28 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
     editing && type === editing.type
       ? categories.find(c => c.id === editing.category_id || c.name === editing.category)?.id ?? null
       : null
+  // Regra automática: "descrição contém X → categoria Y" (só ao criar e se ninguém escolheu à mão)
+  const ruleMatch = useMemo(() => {
+    if (editing || description.trim().length < 2) return null
+    const d = description.toLowerCase()
+    const rule = categoryRules.find(
+      r => r.pattern && d.includes(r.pattern.toLowerCase()) && typeCategories.some(c => c.id === r.category_id)
+    )
+    return rule?.category_id ?? null
+  }, [editing, description, categoryRules, typeCategories])
   const selectedCategoryId =
     categoryId && categories.some(c => c.id === categoryId && c.type === type)
       ? categoryId
-      : editingMatch ?? typeCategories[0]?.id ?? null
+      : editingMatch ?? ruleMatch ?? typeCategories[0]?.id ?? null
+  const suggested = !categoryId && !editing && ruleMatch !== null
+
+  const selectedAccount = activeAccounts.find(a => a.id === accountId) ?? null
+  const chooseAccount = (id: string | null) => {
+    setAccountId(id)
+    const acc = accounts.find(a => a.id === id)
+    if (acc?.type === 'credit_card') setPaymentMethod('Crédito')
+    else if (acc && paymentMethod === 'Crédito') setPaymentMethod('Débito')
+  }
 
   const value = parseAmount(amount)
   const parcels = type === 'expense' && !editing && installments > 1 ? splitInstallments(value, installments) : null
@@ -84,6 +110,7 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
             category: category?.name ?? null,
             type,
             payment_method: type === 'expense' ? paymentMethod : null,
+            account_id: accountId,
           },
           scope,
           editing.installment_current || 1
@@ -101,6 +128,8 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
           paymentMethod: type === 'expense' ? paymentMethod : undefined,
           createdBy: profile?.display_name || user?.user_metadata?.full_name || user?.email || 'Anônimo',
           createdByUserId: user?.id ?? null,
+          categoryName: category?.name ?? null,
+          accountId,
         })
         if (res.error) throw res.error
       }
@@ -198,7 +227,9 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
         />
 
         {/* Categoria em grade */}
-        <p className="text-xs font-medium text-muted mt-4 mb-2 ml-1">Categoria</p>
+        <p className="text-xs font-medium text-muted mt-4 mb-2 ml-1">
+          Categoria{suggested && <span className="text-accent"> · sugerida pelas suas regras</span>}
+        </p>
         {typeCategories.length > 0 ? (
           <div className="grid grid-cols-4 gap-2">
             {typeCategories.map(c => {
@@ -245,6 +276,26 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
               onChange={setPaymentMethod}
               options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))}
             />
+          </>
+        )}
+
+        {activeAccounts.length > 0 && (
+          <>
+            <p className="text-xs font-medium text-muted mt-4 mb-2 ml-1">{type === 'income' ? 'Entrou em' : 'Conta ou cartão'}</p>
+            <div className="flex gap-2 overflow-x-auto scrollbar-hide -mx-5 px-5 pb-1">
+              <AccountChip active={!accountId} onClick={() => chooseAccount(null)} label="Nenhuma" />
+              {activeAccounts
+                .filter(a => type === 'expense' || a.type !== 'credit_card' || a.id === accountId)
+                .map(a => (
+                  <AccountChip key={a.id} active={accountId === a.id} onClick={() => chooseAccount(a.id)} label={a.name} color={a.color} />
+                ))}
+            </div>
+            {selectedAccount?.type === 'credit_card' && type === 'expense' && (
+              <p className="text-xs text-muted mt-1.5 ml-1">
+                {parcels ? '1ª parcela entra' : 'Entra'} na fatura que vence em{' '}
+                <span className="font-semibold text-ink">{format(parseTxDate(invoiceDueFor(selectedAccount, date)), 'dd/MM')}</span>
+              </p>
+            )}
           </>
         )}
 
@@ -333,5 +384,21 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
         </div>
       </Sheet>
     </>
+  )
+}
+
+function AccountChip({ active, onClick, label, color }: { active: boolean; onClick: () => void; label: string; color?: string | null }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        'h-9 px-3 rounded-full text-sm whitespace-nowrap border flex items-center gap-1.5 shrink-0 transition active:scale-95',
+        active ? 'border-primary bg-primary-soft text-accent font-semibold' : 'border-line bg-surface text-muted'
+      )}
+    >
+      {color && <span className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />}
+      {label}
+    </button>
   )
 }

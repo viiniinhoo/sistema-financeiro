@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Plus, Pencil, Archive, ArchiveRestore, Trash2, ChevronDown, PieChart } from 'lucide-react'
+import { Plus, Pencil, Archive, ArchiveRestore, Trash2, ChevronDown, PieChart, Wand2 } from 'lucide-react'
+import { RulesSheet } from '../components/RulesSheet'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
 import { useToast } from '../contexts/ToastContext'
@@ -30,6 +31,7 @@ export function Categories() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [toDelete, setToDelete] = useState<Category | null>(null)
   const [showArchived, setShowArchived] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const [limitText, setLimitText] = useState('')
 
   const openForm = (c: Partial<Category>) => {
@@ -165,9 +167,14 @@ export function Categories() {
           </div>
         )}
 
-        <Button variant="secondary" className="mt-4 md:max-w-xs" onClick={() => openForm({ type, budget_limit: 0, icon: '📁' })}>
-          <Plus size={18} /> Nova {LABELS[type].one}
-        </Button>
+        <div className="mt-4 flex flex-col md:flex-row gap-2">
+          <Button variant="secondary" className="md:max-w-xs" onClick={() => openForm({ type, budget_limit: 0, icon: '📁' })}>
+            <Plus size={18} /> Nova {LABELS[type].one}
+          </Button>
+          <Button variant="ghost" className="md:max-w-xs" onClick={() => setRulesOpen(true)}>
+            <Wand2 size={18} /> Regras automáticas
+          </Button>
+        </div>
 
         {archived.length > 0 && (
           <div className="mt-6">
@@ -288,6 +295,8 @@ export function Categories() {
           setToDelete(null)
         }}
       />
+
+      <RulesSheet open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
       {editingTx && <AddTransaction editingTransaction={editingTx} onClose={() => setEditingTx(null)} />}
     </>

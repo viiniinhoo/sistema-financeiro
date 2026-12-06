@@ -5,7 +5,9 @@ import { useAuth } from './AuthContext'
 import { useToast } from './ToastContext'
 import { dateForDayInMonth, isInMonth } from '../lib/finance'
 import type {
+  Account,
   Category,
+  CategoryRule,
   FixedBillView,
   RecurringItem,
   SubscriptionView,
@@ -18,6 +20,8 @@ type FinanceDataContextType = {
   transactions: Transaction[]
   categories: Category[]
   recurringItems: RecurringItem[]
+  accounts: Account[]
+  categoryRules: CategoryRule[]
   // Visões no formato das telas atuais (Calendário / Assinaturas)
   fixedBills: FixedBillView[]
   subscriptions: SubscriptionView[]
@@ -37,6 +41,11 @@ type FinanceDataContextType = {
   // Tela Recorrentes (unificada)
   upsertRecurring: (item: Partial<RecurringItem> & { name: string; amount: number; kind: RecurringItem['kind'] }) => Promise<boolean>
   deleteRecurring: (id: string) => Promise<boolean>
+  // Contas e cartões
+  upsertAccount: (acc: Partial<Account> & { name: string; type: Account['type'] }) => Promise<boolean>
+  // Regras de categoria ("descrição contém X → categoria Y")
+  upsertRule: (rule: Partial<CategoryRule> & { pattern: string; category_id: string }) => Promise<boolean>
+  deleteRule: (id: string) => Promise<boolean>
 }
 
 const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
@@ -44,12 +53,32 @@ const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
 const ERRO_SALVAR = 'Não foi possível salvar. Verifique a conexão e tente de novo.'
 const ERRO_EXCLUIR = 'Não foi possível excluir. Verifique a conexão e tente de novo.'
 
+// O Supabase devolve no máximo 1.000 linhas por consulta: busca os lançamentos em páginas
+async function fetchAllTransactions(householdId: string) {
+  const PAGE = 1000
+  const all: Transaction[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('household_id', householdId)
+      .order('date', { ascending: false })
+      .order('id')
+      .range(from, from + PAGE - 1)
+    if (error) return { data: null, error }
+    all.push(...((data ?? []) as Transaction[]))
+    if (!data || data.length < PAGE) return { data: all, error: null }
+  }
+}
+
 export function FinanceDataProvider({ children }: { children: React.ReactNode }) {
   const { householdId, user } = useAuth()
   const { showToast } = useToast()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [categoryRules, setCategoryRules] = useState<CategoryRule[]>([])
   const [loading, setLoading] = useState(true)
   const [isSyncing, setIsSyncing] = useState(false)
   const autoPostRunning = useRef(false)
@@ -112,19 +141,23 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       setTransactions([])
       setCategories([])
       setRecurringItems([])
+      setAccounts([])
+      setCategoryRules([])
       setLoading(false)
       return
     }
 
     setIsSyncing(true)
     try {
-      const [transRes, catRes, recRes] = await Promise.all([
-        supabase.from('transactions').select('*').eq('household_id', householdId).order('date', { ascending: false }),
+      const [transRes, catRes, recRes, accRes, ruleRes] = await Promise.all([
+        fetchAllTransactions(householdId),
         supabase.from('categories').select('*').eq('household_id', householdId).order('name'),
         supabase.from('recurring_items').select('*').eq('household_id', householdId).order('day'),
+        supabase.from('accounts').select('*').eq('household_id', householdId).order('name'),
+        supabase.from('category_rules').select('*').eq('household_id', householdId).order('priority', { ascending: false }),
       ])
 
-      const firstError = transRes.error || catRes.error || recRes.error
+      const firstError = transRes.error || catRes.error || recRes.error || accRes.error || ruleRes.error
       if (firstError) {
         console.error('Erro ao carregar dados:', firstError)
         showToast('Não foi possível carregar os dados. Puxe para atualizar ou tente mais tarde.', 'error')
@@ -137,6 +170,8 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       setTransactions(txs)
       setCategories(cats)
       setRecurringItems(recs)
+      setAccounts((accRes.data ?? []) as Account[])
+      setCategoryRules((ruleRes.data ?? []) as CategoryRule[])
 
       await autoPostSubscriptions(recs, txs, cats, householdId)
     } finally {
@@ -339,6 +374,58 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       payment_method: item.payment_method ?? (item.kind === 'subscription' ? 'Crédito' : null),
     })
 
+  const upsertAccount: FinanceDataContextType['upsertAccount'] = async acc => {
+    if (!householdId) return false
+    const isCard = acc.type === 'credit_card'
+    const payload = {
+      name: acc.name,
+      type: acc.type,
+      institution: acc.institution ?? null,
+      color: acc.color ?? null,
+      icon: acc.icon ?? null,
+      owner_user_id: acc.owner_user_id ?? user?.id ?? null,
+      initial_balance: isCard ? 0 : Number(acc.initial_balance) || 0,
+      credit_limit: isCard ? Number(acc.credit_limit) || null : null,
+      closing_day: isCard ? acc.closing_day ?? null : null,
+      due_day: isCard ? acc.due_day ?? null : null,
+      is_archived: acc.is_archived ?? false,
+    }
+    const res = acc.id
+      ? await supabase.from('accounts').update(payload).eq('id', acc.id)
+      : await supabase.from('accounts').insert({ ...payload, household_id: householdId })
+    if (res.error) {
+      console.error('Erro ao salvar conta:', res.error)
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const upsertRule: FinanceDataContextType['upsertRule'] = async rule => {
+    if (!householdId) return false
+    const payload = { pattern: rule.pattern.trim(), category_id: rule.category_id, priority: rule.priority ?? 0 }
+    const res = rule.id
+      ? await supabase.from('category_rules').update(payload).eq('id', rule.id)
+      : await supabase.from('category_rules').insert({ ...payload, household_id: householdId })
+    if (res.error) {
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
+  const deleteRule = async (id: string) => {
+    const { error } = await supabase.from('category_rules').delete().eq('id', id)
+    if (error) {
+      showToast(ERRO_EXCLUIR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
   const toggleSubscriptionActive = async (id: string, isActive: boolean) => {
     const { error } = await supabase.from('recurring_items').update({ is_active: isActive }).eq('id', id)
     if (error) {
@@ -379,6 +466,8 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         transactions,
         categories,
         recurringItems,
+        accounts,
+        categoryRules,
         fixedBills,
         subscriptions,
         loading,
@@ -396,6 +485,9 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         toggleSubscriptionActive,
         upsertRecurring,
         deleteRecurring,
+        upsertAccount,
+        upsertRule,
+        deleteRule,
       }}
     >
       {children}

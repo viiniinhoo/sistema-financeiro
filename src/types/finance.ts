@@ -105,3 +105,36 @@ export interface SubscriptionView {
   icon: string | null
   is_active: boolean
 }
+
+export type AccountType = 'checking' | 'savings' | 'credit_card' | 'cash' | 'investment'
+
+export interface Account {
+  id: string
+  household_id: string
+  owner_user_id: string | null
+  name: string
+  type: AccountType
+  institution: string | null
+  color: string | null
+  icon: string | null
+  initial_balance: number
+  credit_limit: number | null
+  closing_day: number | null
+  due_day: number | null
+  is_archived: boolean
+  external_id: string | null
+  connection_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CategoryRule {
+  id: string
+  household_id: string
+  pattern: string
+  category_id: string
+  payment_method: string | null
+  account_id: string | null
+  priority: number
+  created_at: string
+}

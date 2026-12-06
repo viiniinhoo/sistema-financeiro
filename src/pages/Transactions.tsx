@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { format, isSameMonth, isToday, isYesterday } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { Search, X, Receipt } from 'lucide-react'
+import { Search, X, Receipt, Download } from 'lucide-react'
+import { downloadTransactionsCsv } from '../lib/csv'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
 import { usePeople } from '../hooks/usePeople'
@@ -28,12 +29,13 @@ function dayLabel(date: string) {
 }
 
 export function Transactions() {
-  const { transactions } = useFinanceData()
+  const { transactions, accounts, categories } = useFinanceData()
   const { month, setMonth } = useUI()
-  const { people, ownerOf } = usePeople()
+  const { people, ownerOf, nameOf } = usePeople()
   const [type, setType] = useState<'all' | TransactionType>('all')
   const [person, setPerson] = useState<string | null>(null)
   const [method, setMethod] = useState<string | null>(null)
+  const [account, setAccount] = useState<string | null>(null)
   const [upToToday, setUpToToday] = useState(true)
   const [searchOpen, setSearchOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -49,11 +51,12 @@ export function Transactions() {
       if (isCurrentMonth && upToToday && t.date.slice(0, 10) > todayStr) return false
       if (type !== 'all' && t.type !== type) return false
       if (method && t.payment_method !== method) return false
+      if (account && t.account_id !== account) return false
       if (person && ownerOf(t) !== person) return false
       if (q && !t.description.toLowerCase().includes(q) && !(t.category ?? '').toLowerCase().includes(q)) return false
       return true
     })
-  }, [transactions, month, isCurrentMonth, upToToday, todayStr, type, method, person, ownerOf, search])
+  }, [transactions, month, isCurrentMonth, upToToday, todayStr, type, method, account, person, ownerOf, search])
 
   const totals = useMemo(() => summarize(filtered), [filtered])
 
@@ -118,6 +121,13 @@ export function Transactions() {
               {m}
             </Chip>
           ))}
+          {accounts
+            .filter(a => !a.is_archived)
+            .map(a => (
+              <Chip key={a.id} active={account === a.id} onClick={() => setAccount(account === a.id ? null : a.id)}>
+                {a.name}
+              </Chip>
+            ))}
           {isCurrentMonth && (
             <Chip active={!upToToday} onClick={() => setUpToToday(v => !v)}>
               Incluir futuros
@@ -159,6 +169,22 @@ export function Transactions() {
               </section>
             ))}
           </div>
+        )}
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadTransactionsCsv(filtered, {
+                fileName: `extrato-${format(month, 'yyyy-MM')}.csv`,
+                categoryName: t => categories.find(c => c.id === t.category_id)?.name ?? t.category ?? '',
+                accountName: t => accounts.find(a => a.id === t.account_id)?.name ?? '',
+                personName: t => nameOf(t),
+              })
+            }
+            className="mx-auto mt-2 flex items-center gap-1.5 text-sm font-medium text-accent py-2 px-3"
+          >
+            <Download size={16} /> Exportar {filtered.length} lançamentos (CSV)
+          </button>
         )}
       </Page>
 

@@ -10,6 +10,7 @@ import {
   Plus,
   LayoutGrid,
   UserRound,
+  Wallet,
 } from 'lucide-react'
 import { AddTransaction } from './AddTransaction'
 import { useUI } from '../contexts/UIContext'
@@ -26,6 +27,7 @@ const MAIN: NavEntry[] = [
 
 const MORE: NavEntry[] = [
   { to: '/recorrentes', label: 'Recorrentes', icon: Repeat },
+  { to: '/contas', label: 'Contas e cartões', short: 'Contas', icon: Wallet },
   { to: '/analise', label: 'Relatórios', icon: BarChart3 },
   { to: '/calculadora', label: 'Simulador', icon: Calculator },
   { to: '/perfil', label: 'Perfil e ajustes', short: 'Perfil', icon: UserRound },

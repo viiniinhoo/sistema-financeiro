@@ -16,6 +16,8 @@ export type TransactionInput = {
   createdBy: string
   createdByUserId?: string | null
   paymentMethod?: string
+  categoryName?: string | null
+  accountId?: string | null
 }
 
 export async function createTransactionWithInstallments(input: TransactionInput) {
@@ -40,6 +42,8 @@ export async function createTransactionWithInstallments(input: TransactionInput)
     transactionsToInsert.push({
       household_id: householdId,
       category_id: input.categoryId || null,
+      category: input.categoryName ?? null,
+      account_id: input.accountId ?? null,
       description: isInstallment ? `${input.description} (${i}/${installmentTotal})` : input.description,
       amount: values[i - 1],
       date: isoDate,
@@ -84,6 +88,7 @@ export async function updateInstallmentGroup(
   if (category !== undefined) payload.category = category
   if (type !== undefined) payload.type = type
   if (payment_method !== undefined) payload.payment_method = payment_method
+  if (updatedData.account_id !== undefined) payload.account_id = updatedData.account_id
 
   let query = supabase
     .from('transactions')

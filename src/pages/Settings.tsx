@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { useProfile } from '../contexts/ProfileContext'
 import { useToast } from '../contexts/ToastContext'
+import { useFinanceData } from '../hooks/useFinanceData'
 import { Button, Card, Page, Segmented, Switch, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { ThemePreference } from '../types/finance'
@@ -17,6 +18,8 @@ export function Settings() {
   const { user, householdId } = useAuth()
   const { profile, members: profiles, updateProfile } = useProfile()
   const { showToast } = useToast()
+  const { accounts } = useFinanceData()
+  const [homeDraft, setHomeDraft] = useState<string | null>(null)
   // Rascunho do nome; null = mostra o nome salvo
   const [draft, setDraft] = useState<string | null>(null)
   const name = draft ?? profile?.display_name ?? ''
@@ -46,6 +49,19 @@ export function Settings() {
       await supabase.auth.updateUser({ data: { full_name: clean } })
       showToast('Nome atualizado', 'success')
     }
+  }
+
+  const saveHomeName = async () => {
+    const clean = (homeDraft ?? '').trim()
+    setHomeDraft(null)
+    if (!householdId || !clean || clean === household?.name) return
+    const { error } = await supabase.from('households').update({ name: clean }).eq('id', householdId)
+    if (error) {
+      showToast('Não foi possível renomear o lar.', 'error')
+      return
+    }
+    setHousehold({ name: clean })
+    showToast('Nome do lar atualizado', 'success')
   }
 
   const createInvite = async () => {
@@ -159,12 +175,45 @@ export function Settings() {
               options={['Pix', 'Débito', 'Crédito'].map(m => ({ value: m, label: m }))}
             />
           </Row>
+          {accounts.some(a => !a.is_archived) && (
+            <Row label="Conta padrão" hint="Já vem escolhida no novo lançamento.">
+              <select
+                className={cx(inputClass, 'h-10 w-[180px] appearance-none text-sm')}
+                value={profile.default_account_id ?? ''}
+                onChange={e => updateProfile({ default_account_id: e.target.value || null })}
+              >
+                <option value="">Nenhuma</option>
+                {accounts
+                  .filter(a => !a.is_archived)
+                  .map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </select>
+            </Row>
+          )}
           <Row label="Lembrete sem cadastrar" hint="Destaca no Início quando passar desse número de dias.">
             <Stepper value={profile.remind_after_days} min={1} max={30} suffix="dias" onChange={v => updateProfile({ remind_after_days: v })} />
           </Row>
         </Group>
 
-        <Group title={household?.name ? `Lar · ${household.name}` : 'Lar'}>
+        <Group title="Lar">
+          {isOwner ? (
+            <div className="px-4 py-3">
+              <span className="block text-xs font-medium text-muted mb-1.5 ml-1">Nome do lar</span>
+              <input
+                className={inputClass}
+                value={homeDraft ?? household?.name ?? ''}
+                aria-label="Nome do lar"
+                onChange={e => setHomeDraft(e.target.value)}
+                onBlur={saveHomeName}
+                onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              />
+            </div>
+          ) : (
+            household?.name && <p className="px-4 py-3 text-base text-ink">{household.name}</p>
+          )}
           {[...profiles].sort((a, b) => Number(b.user_id === user?.id) - Number(a.user_id === user?.id)).map(p => {
             const role = roles.find(r => r.user_id === p.user_id)?.role
             return (

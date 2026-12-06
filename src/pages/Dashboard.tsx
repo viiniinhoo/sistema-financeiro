@@ -7,6 +7,7 @@ import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
 import { usePeople } from '../hooks/usePeople'
 import { LastEntryCard } from '../components/LastEntryCard'
+import { AlertsCard } from '../components/AlertsCard'
 import { TransactionRow } from '../components/TransactionRow'
 import { AddTransaction } from '../components/AddTransaction'
 import { CategorySheet } from '../components/CategorySheet'
@@ -89,6 +90,8 @@ export default function Dashboard() {
 
         <div className="md:grid md:grid-cols-2 md:gap-6 md:items-start">
           <div>
+            {isSameMonth(month, new Date()) && <AlertsCard />}
+
             {/* Saldo do mês */}
             <div className="rounded-3xl bg-hero border border-hero-line p-5 mb-5 text-white anim-pop">
               <p className="text-sm text-hero-muted">
