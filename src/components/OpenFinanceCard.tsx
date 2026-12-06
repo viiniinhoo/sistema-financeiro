@@ -127,7 +127,6 @@ export function OpenFinanceCard() {
             <p className="flex-1 text-sm font-medium text-accent">{mine.length ? 'Conectar outro banco' : 'Conectar meu banco'}</p>
           </button>
         )}
-        {mine.length > 0 && <p className="text-xs text-muted py-2.5">Atualiza sozinho às 7h e às 19h. Toque nas setinhas para buscar agora.</p>}
         {configured === null && mine.length === 0 && <p className="text-sm text-muted py-3">Verificando…</p>}
       </Card>
 
