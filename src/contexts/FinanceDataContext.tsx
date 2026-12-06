@@ -6,6 +6,7 @@ import { useToast } from './ToastContext'
 import { dateForDayInMonth, isInMonth } from '../lib/finance'
 import type {
   Account,
+  BankConnection,
   Category,
   CategoryRule,
   FixedBillView,
@@ -17,7 +18,11 @@ import type {
 type DeleteScope = 'single' | 'future' | 'all'
 
 type FinanceDataContextType = {
+  // Só lançamentos confirmados: é o que entra em saldo, extrato e relatórios
   transactions: Transaction[]
+  // Importados do Open Finance esperando revisão (fora das contas até confirmar)
+  pendingImports: Transaction[]
+  bankConnections: BankConnection[]
   categories: Category[]
   recurringItems: RecurringItem[]
   accounts: Account[]
@@ -46,6 +51,23 @@ type FinanceDataContextType = {
   // Regras de categoria ("descrição contém X → categoria Y")
   upsertRule: (rule: Partial<CategoryRule> & { pattern: string; category_id: string }) => Promise<boolean>
   deleteRule: (id: string) => Promise<boolean>
+  // Open Finance
+  callPluggy: (action: 'status' | 'link' | 'sync', payload?: Record<string, unknown>) => Promise<PluggyResult>
+  // Confirma ou ignora importados (nunca apaga). Ex.: { status: 'confirmed', category_id }
+  reviewImports: (ids: string[], changes: Partial<Transaction>) => Promise<boolean>
+  // Confirmados + importados em revisão ligados a contas: é o que o saldo do banco mostra
+  balanceTransactions: Transaction[]
+}
+
+export type PluggyResult = {
+  ok?: boolean
+  error?: string
+  configured?: boolean
+  imported?: number
+  ignored?: number
+  accounts?: number
+  institution?: string | null
+  errors?: string[]
 }
 
 const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
@@ -74,7 +96,11 @@ async function fetchAllTransactions(householdId: string) {
 export function FinanceDataProvider({ children }: { children: React.ReactNode }) {
   const { householdId, user } = useAuth()
   const { showToast } = useToast()
-  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [allTransactions, setTransactions] = useState<Transaction[]>([])
+  const [bankConnections, setBankConnections] = useState<BankConnection[]>([])
+  const transactions = useMemo(() => allTransactions.filter(t => !t.status || t.status === 'confirmed'), [allTransactions])
+  const pendingImports = useMemo(() => allTransactions.filter(t => t.status === 'pending_review'), [allTransactions])
+  const balanceTransactions = useMemo(() => allTransactions.filter(t => t.status !== 'ignored'), [allTransactions])
   const [categories, setCategories] = useState<Category[]>([])
   const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -143,18 +169,20 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       setRecurringItems([])
       setAccounts([])
       setCategoryRules([])
+      setBankConnections([])
       setLoading(false)
       return
     }
 
     setIsSyncing(true)
     try {
-      const [transRes, catRes, recRes, accRes, ruleRes] = await Promise.all([
+      const [transRes, catRes, recRes, accRes, ruleRes, connRes] = await Promise.all([
         fetchAllTransactions(householdId),
         supabase.from('categories').select('*').eq('household_id', householdId).order('name'),
         supabase.from('recurring_items').select('*').eq('household_id', householdId).order('day'),
         supabase.from('accounts').select('*').eq('household_id', householdId).order('name'),
         supabase.from('category_rules').select('*').eq('household_id', householdId).order('priority', { ascending: false }),
+        supabase.from('bank_connections').select('*').eq('household_id', householdId).order('created_at'),
       ])
 
       const firstError = transRes.error || catRes.error || recRes.error || accRes.error || ruleRes.error
@@ -172,8 +200,15 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       setRecurringItems(recs)
       setAccounts((accRes.data ?? []) as Account[])
       setCategoryRules((ruleRes.data ?? []) as CategoryRule[])
+      // Conexões: se o script 05 ainda não rodou, a lista só fica vazia
+      setBankConnections((connRes.data ?? []) as BankConnection[])
 
-      await autoPostSubscriptions(recs, txs, cats, householdId)
+      await autoPostSubscriptions(
+        recs,
+        txs.filter(t => !t.status || t.status === 'confirmed'),
+        cats,
+        householdId
+      )
     } finally {
       setIsSyncing(false)
       setLoading(false)
@@ -426,6 +461,44 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
     return true
   }
 
+  // ---------------------------------------------------------------------
+  // Open Finance (Meu Pluggy) — as chaves ficam só nos segredos do Supabase
+  // ---------------------------------------------------------------------
+  const callPluggy: FinanceDataContextType['callPluggy'] = async (action, payload = {}) => {
+    const { data, error } = await supabase.functions.invoke('pluggy-sync', { body: { action, ...payload } })
+    if (error) {
+      // Erro da função vem no corpo da resposta, quando houver
+      let msg = 'Não foi possível falar com o serviço do Open Finance.'
+      try {
+        const ctx = (error as { context?: Response }).context
+        const body = ctx ? await ctx.json() : null
+        if (body?.error) msg = body.error
+      } catch {
+        /* mantém a mensagem padrão */
+      }
+      return { ok: false, error: msg }
+    }
+    if (action !== 'status') await refreshData()
+    return (data ?? {}) as PluggyResult
+  }
+
+  const reviewImports: FinanceDataContextType['reviewImports'] = async (ids, changes) => {
+    if (!ids.length) return true
+    const payload: Partial<Transaction> = { ...changes }
+    if (payload.category_id) payload.category = categories.find(c => c.id === payload.category_id)?.name ?? payload.category
+    const { error } = await supabase
+      .from('transactions')
+      .update(payload)
+      .in('id', ids)
+      .eq('status', 'pending_review')
+    if (error) {
+      showToast(ERRO_SALVAR, 'error')
+      return false
+    }
+    await refreshData()
+    return true
+  }
+
   const toggleSubscriptionActive = async (id: string, isActive: boolean) => {
     const { error } = await supabase.from('recurring_items').update({ is_active: isActive }).eq('id', id)
     if (error) {
@@ -464,6 +537,9 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
     <FinanceDataContext.Provider
       value={{
         transactions,
+        pendingImports,
+        balanceTransactions,
+        bankConnections,
         categories,
         recurringItems,
         accounts,
@@ -488,6 +564,8 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         upsertAccount,
         upsertRule,
         deleteRule,
+        callPluggy,
+        reviewImports,
       }}
     >
       {children}

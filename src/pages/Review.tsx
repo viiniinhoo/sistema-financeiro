@@ -1,0 +1,180 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { differenceInCalendarDays, format } from 'date-fns'
+import { ptBR } from 'date-fns/locale'
+import { AlertTriangle, Check, CheckCheck, Inbox, X } from 'lucide-react'
+import { useFinanceData } from '../hooks/useFinanceData'
+import { usePeople } from '../hooks/usePeople'
+import { useToast } from '../contexts/ToastContext'
+import { cleanDescription, parseTxDate } from '../lib/finance'
+import { Amount, Button, Card, EmptyState, EyeToggle, Page, TopBar } from '../components/ui'
+import { cx, inputClass } from '../components/ui/styles'
+import type { Transaction } from '../types/finance'
+
+// Caixa de revisão do Open Finance: nada entra nas contas sem passar por aqui.
+// Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
+export function Review() {
+  const { pendingImports, transactions, categories, accounts, reviewImports } = useFinanceData()
+  const { ownerOf, nameOf } = usePeople()
+  const { showToast } = useToast()
+  const navigate = useNavigate()
+  const [cats, setCats] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  const items = useMemo(
+    () => pendingImports.slice().sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description)),
+    [pendingImports]
+  )
+
+  // Possível duplicado: lançamento já confirmado (feito à mão) com o mesmo valor e tipo, até 3 dias de diferença, da mesma pessoa
+  const dupOf = useMemo(() => {
+    const map = new Map<string, Transaction>()
+    const manual = transactions.filter(t => t.source !== 'open_finance')
+    for (const p of items) {
+      const who = ownerOf(p)
+      const hit = manual.find(
+        t =>
+          t.type === p.type &&
+          Math.abs(Number(t.amount) - Number(p.amount)) < 0.01 &&
+          Math.abs(differenceInCalendarDays(parseTxDate(t.date), parseTxDate(p.date))) <= 3 &&
+          (!who || !ownerOf(t) || ownerOf(t) === who)
+      )
+      if (hit) map.set(p.id, hit)
+    }
+    return map
+  }, [items, transactions, ownerOf])
+
+  const catOf = (t: Transaction) => cats[t.id] ?? t.category_id ?? ''
+  const safe = items.filter(t => !dupOf.has(t.id) && !t.notes)
+
+  const confirm = async (list: Transaction[]) => {
+    setBusy(true)
+    // Agrupa pela categoria escolhida para gravar em poucas chamadas
+    const groups = new Map<string, string[]>()
+    for (const t of list) groups.set(catOf(t), [...(groups.get(catOf(t)) ?? []), t.id])
+    let ok = true
+    for (const [cat, ids] of groups) {
+      ok = (await reviewImports(ids, { status: 'confirmed', category_id: cat || null })) && ok
+    }
+    setBusy(false)
+    if (ok) showToast(list.length === 1 ? 'Confirmado' : `${list.length} confirmados`, 'success')
+  }
+
+  const ignore = async (t: Transaction) => {
+    setBusy(true)
+    if (await reviewImports([t.id], { status: 'ignored' })) showToast('Ignorado. Não entra nas contas.', 'success')
+    setBusy(false)
+  }
+
+  const accountName = (id: string | null) => accounts.find(a => a.id === id)?.name
+
+  return (
+    <>
+      <TopBar title="Revisar importados" right={<EyeToggle />} />
+      <Page>
+        {items.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={<Inbox size={22} />}
+              title="Nada para revisar"
+              text="Quando o banco trouxer lançamentos novos, eles aparecem aqui antes de entrar nas contas."
+              action={
+                <Button variant="secondary" full={false} onClick={() => navigate('/contas')}>
+                  Ir para Contas e cartões
+                </Button>
+              }
+            />
+          </Card>
+        ) : (
+          <>
+            <p className="text-sm text-muted mb-3 px-1">
+              Confira a categoria e confirme. Se você já tinha lançado à mão, toque em <b className="text-ink">Ignorar</b>: nada é apagado.
+            </p>
+            {safe.length > 1 && (
+              <Button className="mb-4 md:max-w-sm" disabled={busy} onClick={() => confirm(safe)}>
+                <CheckCheck size={18} /> Confirmar {safe.length} sem alerta
+              </Button>
+            )}
+
+            <div className="space-y-2.5 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
+              {items.map(t => {
+                const dup = dupOf.get(t.id)
+                const usable = categories.filter(c => !c.is_archived && c.type === (t.type === 'income' ? 'income' : 'expense'))
+                return (
+                  <Card key={t.id} className="p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-base font-medium text-ink break-words">{cleanDescription(t.description)}</p>
+                        <p className="text-xs text-muted mt-0.5">
+                          {[
+                            format(parseTxDate(t.date), "dd 'de' MMM", { locale: ptBR }),
+                            accountName(t.account_id),
+                            nameOf(t),
+                            t.installment_total ? `${t.installment_current}/${t.installment_total}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <Amount
+                        value={t.amount}
+                        sign={t.type === 'income' ? '+' : '-'}
+                        className={cx('text-base font-semibold shrink-0', t.type === 'income' ? 'text-income' : 'text-ink')}
+                      />
+                    </div>
+
+                    {(dup || t.notes) && (
+                      <div className="mt-3 rounded-xl bg-warn-soft border border-warn-line text-warn text-xs px-3 py-2 flex gap-2">
+                        <AlertTriangle size={15} className="shrink-0 mt-px" />
+                        <span>
+                          {dup
+                            ? `Parece já lançado: “${cleanDescription(dup.description)}” em ${format(parseTxDate(dup.date), 'dd/MM')}.`
+                            : t.notes}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2 mt-3">
+                      <select
+                        aria-label="Categoria"
+                        className={cx(inputClass, 'h-10 text-sm flex-1 min-w-0 appearance-none')}
+                        value={catOf(t)}
+                        onChange={e => setCats(c => ({ ...c, [t.id]: e.target.value }))}
+                      >
+                        <option value="">Sem categoria</option>
+                        {usable.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.icon} {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => ignore(t)}
+                        className={cx(
+                          'h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-1 shrink-0 disabled:opacity-50',
+                          dup || t.notes ? 'bg-warn-soft text-warn' : 'bg-surface-2 text-muted'
+                        )}
+                      >
+                        <X size={16} /> Ignorar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => confirm([t])}
+                        className="h-10 px-3 rounded-xl text-sm font-semibold flex items-center gap-1 shrink-0 bg-primary text-white disabled:opacity-50"
+                      >
+                        <Check size={16} /> Confirmar
+                      </button>
+                    </div>
+                  </Card>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </Page>
+    </>
+  )
+}
