@@ -51,7 +51,7 @@ export function OpenFinanceCard() {
     // Aceita o código puro ou o link inteiro copiado do Meu Pluggy
     const id = itemId.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0] ?? ''
     if (!id) {
-      showToast('Não achei o código. Cole o link copiado no Meu Pluggy (ou o Item ID).', 'error')
+      showToast('Não achei o código. Cole o Item ID copiado na Demo da Pluggy.', 'error')
       return
     }
     setBusy('link')
@@ -134,16 +134,17 @@ export function OpenFinanceCard() {
       >
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            No Meu Pluggy, abra o banco conectado e toque em <b className="text-ink">Copiar link</b> (embaixo do nome do banco). Cole
-            aqui: o app tira do link só o código da conexão. Não é senha: só diz qual conexão usar.
+            No painel da Pluggy (dashboard.pluggy.ai), abra sua aplicação, clique em <b className="text-ink">Ir para Demo</b>,
+            conecte o <b className="text-ink">MeuPluggy</b> com sua conta e use o menu de três pontinhos →{' '}
+            <b className="text-ink">Copiar Item ID</b>. Não é senha: só diz qual conexão usar.
           </p>
-          <Field label="Link ou Item ID">
+          <Field label="Item ID">
             <input
               className={inputClass}
               value={itemId}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Cole o link do Meu Pluggy"
+              placeholder="Cole o Item ID"
               onChange={e => setItemId(e.target.value)}
             />
           </Field>
