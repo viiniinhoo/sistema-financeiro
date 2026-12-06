@@ -28,9 +28,12 @@ export function Accounts() {
   const [invoiceTab, setInvoiceTab] = useState<'open' | 'closed'>('open')
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [showArchived, setShowArchived] = useState(false)
+  // Visão: Nosso (tudo) / Meu / da outra pessoa. As contas "do casal" só aparecem em Nosso
+  const [scope, setScope] = useState<string>('all')
 
-  const active = accounts.filter(a => !a.is_archived)
-  const archived = accounts.filter(a => a.is_archived)
+  const visible = scope === 'all' ? accounts : accounts.filter(a => a.owner_user_id === scope)
+  const active = visible.filter(a => !a.is_archived)
+  const archived = visible.filter(a => a.is_archived)
   const banks = active.filter(a => a.type !== 'credit_card')
   const cards = active.filter(a => a.type === 'credit_card')
 
@@ -102,6 +105,14 @@ export function Accounts() {
     <>
       <TopBar title="Contas e cartões" right={<EyeToggle />} />
       <Page>
+        {people.length > 1 && (
+          <Segmented
+            value={scope}
+            onChange={setScope}
+            className="mb-3 md:max-w-sm"
+            options={[{ value: 'all', label: 'Nosso' }, ...people.map(p => ({ value: p.userId, label: p.isMe ? 'Meu' : p.name }))]}
+          />
+        )}
         <Card className="grid grid-cols-2 divide-x divide-line py-3.5 mb-5">
           <div className="px-4 min-w-0">
             <p className="text-xs text-muted">Saldo em contas</p>
@@ -117,8 +128,12 @@ export function Accounts() {
           <Card className="mb-5">
             <EmptyState
               icon={<Landmark size={22} />}
-              title="Nenhuma conta ainda"
-              text="Cadastre contas e cartões para ver o saldo de cada um e a fatura do cartão. Ligar lançamentos a uma conta é opcional."
+              title={scope === 'all' ? 'Nenhuma conta ainda' : `Nenhuma conta no nome de ${ownerName(scope) ?? 'quem foi escolhido'}`}
+              text={
+                scope === 'all'
+                  ? 'Cadastre contas e cartões para ver o saldo de cada um e a fatura do cartão. Ligar lançamentos a uma conta é opcional.'
+                  : 'Contas marcadas como "Do casal" aparecem só em Nosso.'
+              }
             />
           </Card>
         )}
