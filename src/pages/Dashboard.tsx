@@ -56,10 +56,12 @@ export default function Dashboard() {
   }, [recurringItems, isRecurringPaid, month])
   const pendingTotal = upcoming.filter(u => !u.paid).reduce((s, u) => s + Number(u.r.amount), 0)
 
+  // Os últimos cadastrados (pela hora do cadastro), não os de data mais adiante no mês:
+  // assinaturas e parcelas futuras não podem esconder o que acabou de ser lançado
   const recent = useMemo(
     () =>
       [...monthTx]
-        .sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || ''))
+        .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '') || b.date.localeCompare(a.date))
         .slice(0, 6),
     [monthTx]
   )
