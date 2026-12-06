@@ -153,13 +153,20 @@ async function syncConnection(
   let ignored = 0
   for (const acc of accounts) {
     const txs: PTransaction[] = []
-    for (let page = 1; ; page++) {
-      const r = await pget<{ results: PTransaction[]; totalPages: number }>(
+    // GET /v2/transactions com paginação por cursor: a resposta traz `next` com o `after` da próxima página
+    const base = `/v2/transactions?accountId=${acc.p.id}&dateFrom=${from}`
+    let after: string | null = null
+    for (let guard = 0; guard < 100; guard++) {
+      const r: { results: PTransaction[]; next?: string | null } = await pget(
         key,
-        `/transactions?accountId=${acc.p.id}&from=${from}&pageSize=500&page=${page}`
+        after ? `${base}&after=${encodeURIComponent(after)}` : base
       )
-      txs.push(...r.results)
-      if (page >= (r.totalPages || 1)) break
+      txs.push(...(r.results ?? []))
+      if (!r.next) break
+      const qs = r.next.includes('?') ? r.next.slice(r.next.indexOf('?') + 1) : r.next
+      const nextAfter = new URLSearchParams(qs).get('after')
+      if (!nextAfter || nextAfter === after) break
+      after = nextAfter
     }
     // Só transações já confirmadas pelo banco (as pendentes mudam de código quando confirmam)
     const posted = txs.filter(t => t.status !== 'PENDING' && t.date.slice(0, 10) >= cut)

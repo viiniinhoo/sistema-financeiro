@@ -36,8 +36,11 @@ export function OpenFinanceCard() {
 
   const report = (r: { imported?: number; ignored?: number; errors?: string[]; error?: string }) => {
     if (r.error) return showToast(r.error, 'error')
-    if (r.errors?.length) showToast(r.errors[0], 'error')
     const n = r.imported ?? 0
+    if (r.errors?.length) {
+      showToast(r.errors[0], 'error')
+      if (n === 0) return
+    }
     showToast(n === 0 ? 'Tudo em dia: nada novo no banco.' : `${n} lançamento${n > 1 ? 's' : ''} para revisar`, 'success')
   }
 
