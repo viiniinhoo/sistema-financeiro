@@ -11,6 +11,8 @@
 //   { action: "status" }                               → a pessoa tem chave cadastrada?
 //   { action: "link", itemId, importFrom }             → liga um banco (Item ID) e suas contas
 //   { action: "sync", connectionId? }                  → importa transações novas
+//   Agendamento (pg_cron): POST com o cabeçalho x-cron-secret = segredo SYNC_CRON_SECRET
+//                          → sincroniza as conexões de todas as pessoas, cada uma com a própria chave
 // Tudo que é importado entra como "pending_review" (aparece em Revisar importados).
 // =====================================================================
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
@@ -247,11 +249,76 @@ async function syncConnection(
   return { imported: imported - ignored, ignored }
 }
 
+type Conn = Parameters<typeof syncConnection>[2]
+
+// Sincroniza várias conexões; um banco com erro não impede os outros
+async function syncMany(db: SupabaseClient, key: string, conns: Conn[], who: string) {
+  let imported = 0
+  let ignored = 0
+  const errors: string[] = []
+  for (const c of conns) {
+    try {
+      const r = await syncConnection(db, key, c, who)
+      imported += r.imported
+      ignored += r.ignored
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      errors.push(`${c.institution ?? c.item_id}: ${msg}`)
+      await db.from('bank_connections').update({ last_error: msg.slice(0, 500) }).eq('id', c.id)
+    }
+  }
+  return { imported, ignored, errors }
+}
+
+// Agendamento: todas as conexões, agrupadas por pessoa
+async function cronSync(db: SupabaseClient) {
+  const { data: conns } = await db.from('bank_connections').select('*').eq('provider', 'pluggy')
+  const byUser = new Map<string, Conn[]>()
+  for (const c of conns ?? []) byUser.set(c.user_id, [...(byUser.get(c.user_id) ?? []), c])
+
+  const out = { people: 0, imported: 0, ignored: 0, errors: [] as string[] }
+  for (const [userId, list] of byUser) {
+    const { data: u } = await db.auth.admin.getUserById(userId)
+    const email = u?.user?.email
+    const creds = email ? credsFor(email) : null
+    if (!creds) {
+      const msg = 'Chave do Meu Pluggy não encontrada nos segredos para esta pessoa.'
+      out.errors.push(msg)
+      await db.from('bank_connections').update({ last_error: msg }).in('id', list.map(c => c.id))
+      continue
+    }
+    const { data: prof } = await db.from('profiles').select('display_name').eq('user_id', userId).maybeSingle()
+    try {
+      const r = await syncMany(db, await pluggyKey(creds), list, prof?.display_name || email!)
+      out.people++
+      out.imported += r.imported
+      out.ignored += r.ignored
+      out.errors.push(...r.errors)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      out.errors.push(msg)
+      await db.from('bank_connections').update({ last_error: msg.slice(0, 500) }).in('id', list.map(c => c.id))
+    }
+  }
+  return out
+}
+
 // ---------------------------------------------------------------------
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
     const url = Deno.env.get('SUPABASE_URL')!
+
+    // Chamada do agendamento (não tem usuário logado): exige o segredo próprio
+    const cronHeader = req.headers.get('x-cron-secret')
+    if (cronHeader !== null) {
+      const secret = Deno.env.get('SYNC_CRON_SECRET')
+      if (!secret || cronHeader !== secret) return json({ error: 'Não autorizado.' }, 401)
+      const r = await cronSync(createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!))
+      console.log('Sincronização agendada:', JSON.stringify({ ...r, errors: r.errors.length }))
+      return json({ ok: r.errors.length === 0, ...r })
+    }
+
     const userClient = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
     })
@@ -312,21 +379,8 @@ Deno.serve(async req => {
       let q = db.from('bank_connections').select('*').eq('user_id', user.id).eq('household_id', householdId)
       if (body.connectionId) q = q.eq('id', body.connectionId)
       const { data: conns } = await q
-      let imported = 0
-      let ignored = 0
-      const errors: string[] = []
-      for (const c of conns ?? []) {
-        try {
-          const r = await syncConnection(db, key, c, who)
-          imported += r.imported
-          ignored += r.ignored
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e)
-          errors.push(`${c.institution ?? c.item_id}: ${msg}`)
-          await db.from('bank_connections').update({ last_error: msg.slice(0, 500) }).eq('id', c.id)
-        }
-      }
-      return json({ ok: errors.length === 0, imported, ignored, errors })
+      const r = await syncMany(db, key, conns ?? [], who)
+      return json({ ok: r.errors.length === 0, ...r })
     }
 
     return json({ error: 'Ação desconhecida.' }, 400)

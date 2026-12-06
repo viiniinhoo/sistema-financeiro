@@ -44,3 +44,7 @@ Usada para conferir que nada se perdeu.
 | Lar de todos os dados | `11111111-1111-1111-1111-111111111111` |
 
 Os números de lançamentos podem crescer entre o diagnóstico e os scripts, se alguém cadastrar algo. Por isso cada script compara o "antes" e o "depois" dele mesmo.
+
+Sincronização: por enquanto é manual (botão de atualizar em Contas e cartões → Open Finance).
+A função já aceita uma chamada agendada com o cabeçalho `x-cron-secret` (segredo `SYNC_CRON_SECRET`),
+mas o agendamento ainda não foi criado.
