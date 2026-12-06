@@ -5,6 +5,7 @@ import { ptBR } from 'date-fns/locale'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUI } from '../contexts/UIContext'
+import { LastEntryCard } from '../components/LastEntryCard'
 
 export default function Dashboard() {
   const { transactions, categories } = useFinanceData()
@@ -131,7 +132,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-
+      <LastEntryCard transactions={transactions} />
 
       <div className="mb-8">
         <div className="flex justify-between items-end mb-4">
