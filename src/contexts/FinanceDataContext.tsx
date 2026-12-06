@@ -22,6 +22,8 @@ type FinanceDataContextType = {
   transactions: Transaction[]
   // Importados do Open Finance esperando revisão (fora das contas até confirmar)
   pendingImports: Transaction[]
+  // Importados marcados como ignorados (fora das contas); usados para reconhecer o outro lado de uma transferência
+  ignoredImports: Transaction[]
   bankConnections: BankConnection[]
   categories: Category[]
   recurringItems: RecurringItem[]
@@ -100,6 +102,7 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
   const [bankConnections, setBankConnections] = useState<BankConnection[]>([])
   const transactions = useMemo(() => allTransactions.filter(t => !t.status || t.status === 'confirmed'), [allTransactions])
   const pendingImports = useMemo(() => allTransactions.filter(t => t.status === 'pending_review'), [allTransactions])
+  const ignoredImports = useMemo(() => allTransactions.filter(t => t.status === 'ignored'), [allTransactions])
   const balanceTransactions = useMemo(() => allTransactions.filter(t => t.status !== 'ignored'), [allTransactions])
   const [categories, setCategories] = useState<Category[]>([])
   const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([])
@@ -538,6 +541,7 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       value={{
         transactions,
         pendingImports,
+        ignoredImports,
         balanceTransactions,
         bankConnections,
         categories,
