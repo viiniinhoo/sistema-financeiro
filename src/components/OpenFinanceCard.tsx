@@ -12,7 +12,7 @@ import { cx, inputClass } from './ui/styles'
 // Open Finance (Meu Pluggy): conectar o banco, sincronizar e ir para a revisão.
 // Cada pessoa vê só as próprias conexões; as chaves ficam nos segredos do Supabase.
 export function OpenFinanceCard() {
-  const { bankConnections, pendingImports, callPluggy } = useFinanceData()
+  const { bankConnections, pendingImports, accounts, callPluggy } = useFinanceData()
   const { user } = useAuth()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -23,6 +23,11 @@ export function OpenFinanceCard() {
   const [busy, setBusy] = useState<string | null>(null)
 
   const mine = bankConnections.filter(c => c.user_id === user?.id)
+  // O conector se chama "MeuPluggy": mostra os nomes das contas que vieram dessa conexão
+  const connectionName = (id: string, institution: string | null) => {
+    const names = accounts.filter(a => a.connection_id === id && !a.is_archived).map(a => a.name)
+    return names.length ? names.join(' · ') : institution || 'Banco conectado'
+  }
 
   useEffect(() => {
     let alive = true
@@ -93,7 +98,7 @@ export function OpenFinanceCard() {
         {mine.map(c => (
           <div key={c.id} className="flex items-center gap-3 py-3">
             <div className="min-w-0 flex-1">
-              <p className="text-base font-medium text-ink truncate">{c.institution || 'Banco conectado'}</p>
+              <p className="text-base font-medium text-ink truncate">{connectionName(c.id, c.institution)}</p>
               <p className={cx('text-xs truncate', c.last_error ? 'text-expense' : 'text-muted')}>
                 {c.last_error
                   ? c.last_error
