@@ -68,6 +68,10 @@ export function Review() {
 
   // Transferência entre o casal (ex.: Pix da Katy para o Vinicius): saída de um e entrada do outro,
   // mesmo valor, até 1 dia de diferença, os dois vindos do banco. Não é gasto nem receita: ignorar os dois lados
+  const isBank = (id: string | null) => {
+    const a = accounts.find(x => x.id === id)
+    return !!a && a.type !== 'credit_card'
+  }
   const transferOf = useMemo(() => {
     const map = new Map<string, Transaction>()
     const imported = [...pendingImports, ...ignoredImports, ...transactions.filter(t => t.source === 'open_finance')]
@@ -80,14 +84,16 @@ export function Review() {
           t.type !== p.type &&
           t.type !== 'investment' &&
           ownerOf(t) &&
-          ownerOf(t) !== who &&
+          // Entre vocês dois, ou entre duas contas (não cartão) da mesma pessoa, ex.: Santander → Nubank
+          (ownerOf(t) !== who || (isBank(t.account_id) && isBank(p.account_id) && t.account_id !== p.account_id)) &&
           Math.abs(Number(t.amount) - Number(p.amount)) < 0.01 &&
           Math.abs(differenceInCalendarDays(parseTxDate(t.date), parseTxDate(p.date))) <= 1
       )
       if (hit) map.set(p.id, hit)
     }
     return map
-  }, [items, pendingImports, ignoredImports, transactions, ownerOf])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, pendingImports, ignoredImports, transactions, ownerOf, accounts])
 
   // Parece uma assinatura ou conta fixa cadastrada? Ao confirmar, fica ligada a ela (e conta como paga no mês)
   const recurringOf = useMemo(() => {
@@ -230,7 +236,9 @@ export function Review() {
                       <div className="mt-3 rounded-xl bg-warn-soft border border-warn-line text-warn text-xs px-3 py-2 flex gap-2">
                         <AlertTriangle size={15} className="shrink-0 mt-px" />
                         <span>
-                          {transfer
+                          {transfer && ownerOf(transfer) === ownerOf(t)
+                            ? `Parece transferência entre ${ownerOf(t) === me?.userId ? 'suas contas' : `contas de ${nameOf(t)}`}: ${t.type === 'expense' ? 'entrada' : 'saída'} em ${accountName(transfer.account_id) ?? 'outra conta'} em ${format(parseTxDate(transfer.date), 'dd/MM')}. Ignore os dois lados.`
+                            : transfer
                             ? `Parece transferência entre vocês: ${t.type === 'expense' ? 'entrada' : 'saída'} de ${nameOf(transfer)} em ${format(parseTxDate(transfer.date), 'dd/MM')}. Ignore os dois lados.`
                             : dup
                             ? `Parece já lançado: “${cleanDescription(dup.description)}” em ${format(parseTxDate(dup.date), 'dd/MM')}.`
