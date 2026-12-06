@@ -15,6 +15,7 @@ se algo não bater, nada é gravado.
 | 4 | `migrations/04_sincronizar_recorrentes.sql` | Mantém recorrentes em dia com as tabelas antigas | Só acrescenta |
 | 5 | `migrations/05_open_finance_importacao.sql` | Data de corte e último erro nas conexões; status `ignored` nos lançamentos | Só acrescenta |
 | 6 | `migrations/06_visao_padrao.sql` | Visão com que as telas abrem (Nosso / Meu / outra pessoa), por perfil | Só acrescenta |
+| 7 | `migrations/07_assinaturas_sem_lancamento_automatico.sql` | Desliga o "lançar sozinho" dos recorrentes (a cobrança vem pelo banco) | Só muda `recurring_items.auto_post` |
 
 ## Open Finance (função `pluggy-sync`)
 
