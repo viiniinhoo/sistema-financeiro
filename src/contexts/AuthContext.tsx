@@ -48,6 +48,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null)
   const [householdId, setHouseholdId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  // Para qual usuário o lar já foi buscado (evita mandar para "boas-vindas" logo após o login)
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
 
   const loadHousehold = async (userId: string | undefined) => {
     if (!userId) {
@@ -58,6 +60,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       setHouseholdId(await fetchHouseholdId(userId))
     } finally {
+      setLoadedFor(userId)
       setLoading(false)
     }
   }
@@ -84,7 +87,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const reloadHousehold = async () => loadHousehold(user?.id)
 
   return (
-    <AuthContext.Provider value={{ session, user, householdId, loading, reloadHousehold }}>
+    <AuthContext.Provider
+      value={{ session, user, householdId, loading: loading || (!!user && loadedFor !== user.id), reloadHousehold }}
+    >
       {children}
     </AuthContext.Provider>
   )

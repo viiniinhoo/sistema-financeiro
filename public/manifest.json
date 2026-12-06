@@ -3,8 +3,8 @@
   "short_name": "Financeiro",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0c10",
-  "theme_color": "#0a0c10",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4f46e5",
   "description": "Sistema de Gestão Financeira Pessoal e Familiar",
   "icons": [
     {

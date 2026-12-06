@@ -34,6 +34,9 @@ type FinanceDataContextType = {
   upsertSubscription: (sub: Partial<SubscriptionView> & { name: string; amount: number }) => Promise<boolean>
   deleteSubscription: (id: string) => Promise<boolean>
   toggleSubscriptionActive: (id: string, isActive: boolean) => Promise<boolean>
+  // Tela Recorrentes (unificada)
+  upsertRecurring: (item: Partial<RecurringItem> & { name: string; amount: number; kind: RecurringItem['kind'] }) => Promise<boolean>
+  deleteRecurring: (id: string) => Promise<boolean>
 }
 
 const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
@@ -217,6 +220,7 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       icon: cat.icon ?? null,
       budget_limit: Number(cat.budget_limit) || 0,
       type: cat.type || 'expense',
+      ...(cat.is_archived !== undefined ? { is_archived: cat.is_archived } : {}),
     }
     const res = cat.id
       ? await supabase.from('categories').update(payload).eq('id', cat.id)
@@ -320,6 +324,21 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       payment_method: 'Crédito',
     })
 
+  const upsertRecurring: FinanceDataContextType['upsertRecurring'] = item =>
+    saveRecurring(item.id, {
+      kind: item.kind,
+      name: item.name,
+      amount: Number(item.amount) || 0,
+      day: Math.min(31, Math.max(1, Number(item.day) || 1)),
+      category_id: item.category_id ?? null,
+      category: item.category_id ? categories.find(c => c.id === item.category_id)?.name ?? null : item.category ?? null,
+      icon: item.icon || (item.kind === 'subscription' ? '💳' : '🧾'),
+      is_active: item.is_active ?? true,
+      // Assinaturas entram sozinhas no extrato; contas fixas são marcadas como pagas à mão
+      auto_post: item.auto_post ?? item.kind === 'subscription',
+      payment_method: item.payment_method ?? (item.kind === 'subscription' ? 'Crédito' : null),
+    })
+
   const toggleSubscriptionActive = async (id: string, isActive: boolean) => {
     const { error } = await supabase.from('recurring_items').update({ is_active: isActive }).eq('id', id)
     if (error) {
@@ -375,6 +394,8 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         upsertSubscription,
         deleteSubscription: deleteRecurring,
         toggleSubscriptionActive,
+        upsertRecurring,
+        deleteRecurring,
       }}
     >
       {children}

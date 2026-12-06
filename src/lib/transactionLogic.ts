@@ -1,3 +1,4 @@
+import type { Transaction } from '../types/finance'
 import { supabase } from './supabase'
 import { addMonths } from 'date-fns'
 import { dateForDayInMonth, splitInstallments } from './finance'
@@ -63,7 +64,7 @@ export async function updateInstallmentGroup(
   transactionId: string, 
   groupId: string | null, 
   householdId: string,
-  updatedData: any, 
+  updatedData: Partial<Transaction>,
   scope: 'single' | 'future' | 'all',
   currentInstallmentIndex: number
 ) {
@@ -75,11 +76,12 @@ export async function updateInstallmentGroup(
        .eq('household_id', householdId)
   }
   
-  const { description, amount, category_id, type, payment_method, date } = updatedData
+  const { description, amount, category_id, category, type, payment_method, date } = updatedData
 
-  const payload: any = {}
+  const payload: Partial<Transaction> = {}
   if (amount !== undefined) payload.amount = amount
   if (category_id !== undefined) payload.category_id = category_id
+  if (category !== undefined) payload.category = category
   if (type !== undefined) payload.type = type
   if (payment_method !== undefined) payload.payment_method = payment_method
 

@@ -41,3 +41,14 @@ export function dateForDayInMonth(month: Date, day: number) {
   const safeDay = Math.min(Math.max(1, day || 1), getDaysInMonth(month))
   return format(new Date(month.getFullYear(), month.getMonth(), safeDay), 'yyyy-MM-dd')
 }
+
+// Converte o texto digitado em número: "1.234,56" → 1234.56 ; "182,40" → 182.4 ; "182.4" → 182.4
+export function parseAmount(v: string) {
+  const clean = v.replace(/[^\d,.-]/g, '')
+  const normalized = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean
+  const n = parseFloat(normalized)
+  return isNaN(n) ? 0 : n
+}
+
+// Descrição sem o prefixo antigo "PAGAMENTO:" das contas fixas
+export const cleanDescription = (d: string) => d.replace(/^PAGAMENTO:\s*/i, '')

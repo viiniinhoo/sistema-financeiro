@@ -1,100 +1,182 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-brand-primary: #6366f1; /* Indigo 500 */
-  --color-brand-secondary: #8b5cf6; /* Violet 500 */
-  --color-surface: #ffffff;
-  --color-surface-muted: #f8fafc;
-  --color-border-soft: #f1f5f9;
-  
-  --font-sans: "Inter", "Outfit", system-ui, sans-serif;
-  
-  --radius-xl: 1rem;
-  --radius-2xl: 1.5rem;
-  --radius-3xl: 2rem;
-  
-  --shadow-premium: 0 10px 40px -10px rgba(0, 0, 0, 0.08);
-}
+/* =====================================================================
+   SISTEMA DE DESIGN (Fase 3)
+   Cores por papel (semânticas). Claro em :root, escuro em .dark.
+   As telas usam SOMENTE estes nomes: bg-app, bg-surface, bg-surface-2,
+   text-ink, text-muted, border-line, bg-primary, text-accent,
+   bg-primary-soft, text-income/bg-income-soft, text-expense/bg-expense-soft,
+   text-warn/bg-warn-soft/border-warn-line, bg-hero/text-hero-muted.
+   ===================================================================== */
 
 :root {
-  background-color: #ffffff;
-  background-image: 
-    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.05) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.05) 0px, transparent 50%);
-  color: #0f172a;
+  --c-bg: #f6f7fb;
+  --c-surface: #ffffff;
+  --c-surface-2: #eef0f6;
+  --c-text: #0f1222;
+  --c-muted: #6b7085;
+  --c-border: #e6e8f0;
+  --c-primary: #4f46e5;
+  --c-primary-hover: #4338ca;
+  --c-accent: #4f46e5;
+  --c-primary-soft: #eef0ff;
+  --c-income: #059669;
+  --c-income-soft: #e3f6ee;
+  --c-expense: #e11d48;
+  --c-expense-soft: #fdecef;
+  --c-warn: #b45309;
+  --c-warn-soft: #fffaf0;
+  --c-warn-line: #fcd9a4;
+  --c-hero: #1e1b4b;
+  --c-hero-line: #1e1b4b;
+  --c-hero-muted: #c7c9f5;
+  --c-hero-expense: #fda4af;
+  --c-hero-income: #ffffff;
+  --c-overlay: rgb(15 18 34 / 0.45);
+  color-scheme: light;
+}
+
+.dark {
+  --c-bg: #0c0d12;
+  --c-surface: #16181f;
+  --c-surface-2: #1e2029;
+  --c-text: #f3f4f8;
+  --c-muted: #8b90a5;
+  --c-border: #262935;
+  --c-primary: #6366f1;
+  --c-primary-hover: #818cf8;
+  --c-accent: #a5b4fc;
+  --c-primary-soft: #23254a;
+  --c-income: #34d399;
+  --c-income-soft: #0f2e24;
+  --c-expense: #fb7185;
+  --c-expense-soft: #3b1d2a;
+  --c-warn: #fbbf24;
+  --c-warn-soft: #2a2110;
+  --c-warn-line: #4a3a17;
+  --c-hero: #1b1d3a;
+  --c-hero-line: #2e3170;
+  --c-hero-muted: #a5a9e8;
+  --c-hero-expense: #fda4af;
+  --c-hero-income: #6ee7b7;
+  --c-overlay: rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-app: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-ink: var(--c-text);
+  --color-muted: var(--c-muted);
+  --color-line: var(--c-border);
+  --color-primary: var(--c-primary);
+  --color-primary-hover: var(--c-primary-hover);
+  --color-accent: var(--c-accent);
+  --color-primary-soft: var(--c-primary-soft);
+  --color-income: var(--c-income);
+  --color-income-soft: var(--c-income-soft);
+  --color-expense: var(--c-expense);
+  --color-expense-soft: var(--c-expense-soft);
+  --color-warn: var(--c-warn);
+  --color-warn-soft: var(--c-warn-soft);
+  --color-warn-line: var(--c-warn-line);
+  --color-hero: var(--c-hero);
+  --color-hero-line: var(--c-hero-line);
+  --color-hero-muted: var(--c-hero-muted);
+  --color-hero-expense: var(--c-hero-expense);
+  --color-hero-income: var(--c-hero-income);
+  --color-overlay: var(--c-overlay);
+}
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Escala de texto fixa: 11 · 13 · 15 · 17 · 22 · 28 · 40 px */
+  --text-xs: 0.6875rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.375rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.5rem;
+  --text-3xl--line-height: 2.75rem;
+}
+
+html,
+body,
+#root {
   min-height: 100dvh;
-  /* iOS Safe Area support */
-  padding-top: env(safe-area-inset-top, 0px);
+  background-color: var(--c-bg);
+  color: var(--c-text);
 }
 
 body {
   margin: 0;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  background-color: #ffffff;
-  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 #root {
-  min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background-color: #ffffff;
-  position: relative;
 }
 
-/* Glassmorphism utility */
-.glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+/* Números alinhados em todo valor monetário */
+@utility num {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Custom Scrollbar */
+/* Barras de rolagem escondidas (linhas de chips, calendário) */
 ::-webkit-scrollbar {
-  width: 0px;
-  height: 0px;
-}
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
+  width: 0;
+  height: 0;
 }
 .scrollbar-hide {
-  -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-/* Base transitions */
-* {
-  transition: all 0.2s ease-in-out;
+/* Inputs: sem setas e sem zoom no iOS (font-size >= 16px nos campos) */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
 }
 
-/* Custom Animations for Premium UI */
+/* Animações de entrada (curtas) */
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-
-@keyframes zoom-in {
-  from { opacity: 0; transform: scale(0.95); }
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
 }
-
-@keyframes slide-in-from-top {
-  from { transform: translateY(-10px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+@keyframes slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
+@utility anim-fade { animation: fade-in 0.2s ease-out both; }
+@utility anim-sheet { animation: sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@utility anim-pop { animation: pop-in 0.2s ease-out both; }
+@utility anim-down { animation: slide-down 0.2s ease-out both; }
 
-@keyframes pulse-slow {
-  0%, 100% { opacity: 0.1; transform: scale(1); }
-  50% { opacity: 0.3; transform: scale(1.1); }
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 1ms !important; }
 }
-
-.animate-in {
-  animation-duration: 0.5s;
-  animation-fill-mode: both;
-}
-
-.fade-in { animation-name: fade-in; }
-.zoom-in { animation-name: zoom-in; }
-.slide-in-from-top-2 { animation-name: slide-in-from-top; }
-.animate-pulse { animation: pulse-slow 8s infinite; }

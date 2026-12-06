@@ -1,376 +1,295 @@
-import { ListTree, X, Edit3, Trash2, ChevronLeft, ChevronRight, ArrowUpRight, ArrowDownLeft } from 'lucide-react'
-import { useFinanceData } from '../hooks/useFinanceData'
 import { useMemo, useState } from 'react'
-import { format, addMonths, subMonths, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
+import { Plus, Pencil, Archive, ArchiveRestore, Trash2, ChevronDown, PieChart } from 'lucide-react'
+import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
+import { useToast } from '../contexts/ToastContext'
+import { CategorySheet } from '../components/CategorySheet'
+import { AddTransaction } from '../components/AddTransaction'
+import { isInMonth, parseAmount } from '../lib/finance'
+import { Amount, Button, Card, ConfirmSheet, EmptyState, EyeToggle, Field, MonthSwitcher, Page, ProgressBar, Segmented, Sheet, TopBar } from '../components/ui'
+import { cx, inputClass } from '../components/ui/styles'
+import type { Category, Transaction, TransactionType } from '../types/finance'
+
+const EMOJIS = ['🛒', '🍔', '🏠', '🚗', '⛽', '💊', '🎓', '👕', '🎮', '✈️', '🐶', '💡', '📱', '🎁', '💇', '🍺', '💰', '💼', '📈', '🏦', '💎', '🧾', '🔧', '❤️']
+
+const LABELS: Record<TransactionType, { tab: string; one: string; limit: string }> = {
+  expense: { tab: 'Gastos', one: 'categoria de gasto', limit: 'Limite mensal' },
+  income: { tab: 'Receitas', one: 'fonte de receita', limit: 'Valor previsto no mês' },
+  investment: { tab: 'Investir', one: 'tipo de investimento', limit: 'Meta mensal' },
+}
+
+const matches = (t: Transaction, c: Category) => t.category_id === c.id || (!t.category_id && t.category === c.name)
 
 export function Categories() {
   const { categories, transactions, upsertCategory, deleteCategory } = useFinanceData()
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [editingCat, setEditingCat] = useState<any>(null)
-  const [selectedCategoryForDetails, setSelectedCategoryForDetails] = useState<any>(null)
+  const { month, setMonth } = useUI()
+  const { showToast } = useToast()
+  const [type, setType] = useState<TransactionType>('expense')
+  const [form, setForm] = useState<Partial<Category> | null>(null)
+  const [details, setDetails] = useState<Category | null>(null)
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null)
+  const [toDelete, setToDelete] = useState<Category | null>(null)
+  const [showArchived, setShowArchived] = useState(false)
+  const [limitText, setLimitText] = useState('')
 
-  const [selectedDate, setSelectedDate] = useState(new Date())
-  const [categoryType, setCategoryType] = useState<'income' | 'expense' | 'investment'>('expense')
+  const openForm = (c: Partial<Category>) => {
+    setForm(c)
+    setLimitText(c.budget_limit ? String(c.budget_limit).replace('.', ',') : '')
+  }
 
-  const categoriesWithSpending = useMemo(() => {
-    const start = startOfMonth(selectedDate)
-    const end = endOfMonth(selectedDate)
+  const monthTx = useMemo(() => transactions.filter(t => isInMonth(t.date, month)), [transactions, month])
 
-    const filtered = categories.filter(c => (c.type || 'expense') === categoryType)
-
-    return filtered.map(cat => {
-      const spent = transactions
-        .filter(t => {
-          const tDate = new Date(t.date + 'T12:00:00')
-          const isInCategory = t.category_id === cat.id || t.category === cat.name
-          const isInMonth = isWithinInterval(tDate, { start, end })
-          return isInCategory && isInMonth
+  const rows = useMemo(
+    () =>
+      categories
+        .filter(c => c.type === type)
+        .map(c => {
+          const list = monthTx.filter(t => t.type === type && matches(t, c))
+          return { cat: c, spent: list.reduce((s, t) => s + (Number(t.amount) || 0), 0), count: list.length }
         })
-        .reduce((sum, t) => sum + (t.amount || 0), 0)
-      return { ...cat, spent }
-    }).sort((a, b) => b.spent - a.spent)
-  }, [categories, transactions, selectedDate, categoryType])
+        .sort((a, b) => b.spent - a.spent || a.cat.name.localeCompare(b.cat.name)),
+    [categories, monthTx, type]
+  )
+  const active = rows.filter(r => !r.cat.is_archived)
+  const archived = rows.filter(r => r.cat.is_archived)
 
-  const handlePrevMonth = () => setSelectedDate(prev => subMonths(prev, 1))
-  const handleNextMonth = () => setSelectedDate(prev => addMonths(prev, 1))
+  const totalSpent = active.reduce((s, r) => s + r.spent, 0)
+  const totalLimit = active.reduce((s, r) => s + (Number(r.cat.budget_limit) || 0), 0)
+  const left = totalLimit - totalSpent
 
-  const handleSave = async (data: any) => {
-    const success = await upsertCategory(data)
-    if (success) {
-      setIsModalOpen(false)
-      setEditingCat(null)
+  const hasAnyTransaction = (c: Category) => transactions.some(t => matches(t, c))
+
+  const save = async () => {
+    if (!form?.name?.trim()) {
+      showToast('Dê um nome para a categoria.', 'error')
+      return
+    }
+    const ok = await upsertCategory({ ...form, name: form.name.trim(), type: form.type || type, budget_limit: parseAmount(limitText) })
+    if (ok) {
+      showToast(form.id ? 'Categoria atualizada' : 'Categoria criada', 'success')
+      setForm(null)
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('⚠️ Tem certeza que deseja excluir esta categoria? Esta ação não poderá ser desfeita.')) {
-      await deleteCategory(id)
+  const setArchived = async (c: Category, value: boolean) => {
+    const ok = await upsertCategory({ ...c, is_archived: value })
+    if (ok) {
+      showToast(value ? 'Categoria arquivada. Os lançamentos continuam no extrato.' : 'Categoria restaurada', 'success')
+      setDetails(null)
     }
   }
 
   return (
-    <div className="px-6 py-8 pb-32 md:pb-12 max-w-5xl mx-auto w-full">
-      <header className="flex justify-between items-center mb-8">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 leading-none">Orçamento</h1>
-          <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mt-1">Limites e Categorias</p>
-        </div>
-        
-        <div className="flex items-center bg-white border border-slate-100 p-1 rounded-full shadow-sm">
-          <button onClick={handlePrevMonth} className="p-1.5 text-slate-400 hover:text-indigo-600 transition-colors">
-            <ChevronLeft size={16} />
-          </button>
-          <span className="text-[10px] font-black text-slate-800 px-2 min-w-[80px] text-center capitalize">
-            {format(selectedDate, 'MMM yyyy', { locale: ptBR })}
-          </span>
-          <button onClick={handleNextMonth} className="p-1.5 text-slate-400 hover:text-indigo-600 transition-colors">
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      </header>
+    <>
+      <TopBar
+        title="Orçamento"
+        right={
+          <>
+            <MonthSwitcher value={month} onChange={setMonth} />
+            <EyeToggle />
+          </>
+        }
+      />
+      <Page>
+        <Segmented<TransactionType>
+          value={type}
+          onChange={setType}
+          className="mb-4 md:max-w-md"
+          options={(['expense', 'income', 'investment'] as TransactionType[]).map(v => ({ value: v, label: LABELS[v].tab }))}
+        />
 
-      {/* Type Selector Tabs */}
-      <div className="flex p-1.5 bg-slate-100 rounded-2xl mb-8">
-        <button 
-          onClick={() => setCategoryType('expense')}
-          className={`flex-1 py-3 rounded-xl text-[10px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 sm:gap-2 ${categoryType === 'expense' ? 'bg-white shadow-sm text-slate-900 border border-slate-100' : 'text-slate-400 opacity-60 hover:opacity-100'}`}
-        >
-          <ArrowDownLeft size={16} className={categoryType === 'expense' ? 'text-rose-500' : ''} />
-          <span className="uppercase tracking-tighter">Gastos</span>
-        </button>
-        <button 
-          onClick={() => setCategoryType('income')}
-          className={`flex-1 py-3 rounded-xl text-[10px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 sm:gap-2 ${categoryType === 'income' ? 'bg-white shadow-sm text-slate-900 border border-slate-100' : 'text-slate-400 opacity-60 hover:opacity-100'}`}
-        >
-          <ArrowUpRight size={16} className={categoryType === 'income' ? 'text-emerald-500' : ''} />
-          <span className="uppercase tracking-tighter">Fontes</span>
-        </button>
-        <button 
-          onClick={() => setCategoryType('investment')}
-          className={`flex-1 py-3 rounded-xl text-[10px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 sm:gap-2 ${categoryType === 'investment' ? 'bg-white shadow-sm text-slate-900 border border-slate-100' : 'text-slate-400 opacity-60 hover:opacity-100'}`}
-        >
-          <span className="text-[14px]">💎</span>
-          <span className="uppercase tracking-tighter">Investir</span>
-        </button>
-      </div>
+        {/* Resumo */}
+        <Card className="p-4 mb-5">
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs text-muted">{type === 'expense' ? 'Gasto no mês' : type === 'income' ? 'Recebido no mês' : 'Investido no mês'}</p>
+              <Amount value={totalSpent} className="block text-2xl font-semibold text-ink" />
+            </div>
+            {totalLimit > 0 && (
+              <div className="text-right min-w-0">
+                <p className="text-xs text-muted">{type === 'expense' ? (left >= 0 ? 'Ainda pode gastar' : 'Acima do limite') : 'Previsto'}</p>
+                <Amount
+                  value={type === 'expense' ? left : totalLimit}
+                  className={cx('block text-base font-semibold', type === 'expense' && left < 0 ? 'text-expense' : 'text-ink')}
+                />
+              </div>
+            )}
+          </div>
+          {totalLimit > 0 && (
+            <div className="mt-3">
+              <ProgressBar value={totalSpent} max={totalLimit} danger={type === 'expense' && left < 0} />
+            </div>
+          )}
+        </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {categoriesWithSpending.map(cat => (
-          <CategoryCard 
-            key={cat.id}
-            icon={cat.icon || '📁'} 
-            title={cat.name} 
-            used={cat.spent || 0} 
-            limit={cat.budget_limit || 0} 
-            type={cat.type || 'expense'}
-            color="bg-indigo-600" 
-            items={transactions.filter(t => {
-               const isInCategory = t.category_id === cat.id || t.category === cat.name
-               const isInMonth = isWithinInterval(new Date(t.date + 'T12:00:00'), { 
-                 start: startOfMonth(selectedDate), 
-                 end: endOfMonth(selectedDate) 
-               })
-               return isInCategory && isInMonth
-             }).length}
-            onClick={() => setSelectedCategoryForDetails(cat)}
-          />
-        ))}
-
-        {categoriesWithSpending.length === 0 && (
-          <div className="text-center py-12 bg-slate-50 rounded-[2rem] border border-dashed border-slate-200">
-             <ListTree size={32} className="text-slate-200 mx-auto mb-3" />
-             <p className="text-xs text-slate-400 font-medium">Nenhuma categoria de {categoryType === 'expense' ? 'gasto' : categoryType === 'income' ? 'receita' : 'investimento'} cadastrada</p>
+        {active.length === 0 ? (
+          <Card>
+            <EmptyState icon={<PieChart size={22} />} title={`Nenhuma ${LABELS[type].one}`} text="Crie a primeira para organizar seus lançamentos." />
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {active.map(({ cat, spent, count }) => {
+              const limit = Number(cat.budget_limit) || 0
+              const over = type === 'expense' && limit > 0 && spent > limit
+              const near = type === 'expense' && limit > 0 && !over && spent >= limit * 0.9
+              return (
+                <Card key={cat.id} onClick={() => setDetails(cat)} className="p-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-surface-2 flex items-center justify-center text-lg shrink-0">{cat.icon || '📁'}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-base font-medium text-ink truncate">{cat.name}</p>
+                        <Amount value={spent} className={cx('text-base font-semibold', over ? 'text-expense' : 'text-ink')} />
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-xs text-muted">
+                          {count} {count === 1 ? 'lançamento' : 'lançamentos'}
+                        </p>
+                        {limit > 0 && (
+                          <p className={cx('text-xs', over ? 'text-expense font-semibold' : near ? 'text-warn font-semibold' : 'text-muted')}>
+                            {over ? 'passou de ' : 'de '}
+                            <Amount value={limit} hidden="•••" />
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {limit > 0 && (
+                    <div className="mt-2.5">
+                      <ProgressBar value={spent} max={limit} danger={over} />
+                    </div>
+                  )}
+                </Card>
+              )
+            })}
           </div>
         )}
-        
-        <button 
-          onClick={() => { setEditingCat(null); setIsModalOpen(true); }}
-          className="flex items-center justify-center gap-2 w-full py-5 bg-slate-50 border border-slate-100 rounded-3xl text-slate-400 font-bold text-sm hover:bg-white hover:border-indigo-200 transition-all"
-        >
-           + Adicionar {categoryType === 'expense' ? 'Categoria de Gasto' : categoryType === 'income' ? 'Fonte de Receita' : 'Conta de Investimento'}
-        </button>
-      </div>
 
-      {isModalOpen && (
-        <CategoryModal 
-          onClose={() => setIsModalOpen(false)} 
-          onSave={handleSave} 
-          initialData={editingCat} 
-        />
-      )}
+        <Button variant="secondary" className="mt-4 md:max-w-xs" onClick={() => openForm({ type, budget_limit: 0, icon: '📁' })}>
+          <Plus size={18} /> Nova {LABELS[type].one}
+        </Button>
 
-      {selectedCategoryForDetails && (
-        <CategoryDetailsModal 
-          category={selectedCategoryForDetails}
-          transactions={transactions}
-          date={selectedDate}
-          onClose={() => setSelectedCategoryForDetails(null)}
-          onEdit={() => {
-            setEditingCat(selectedCategoryForDetails);
-            setIsModalOpen(true);
-            setSelectedCategoryForDetails(null);
-          }}
-          onDelete={() => {
-            handleDelete(selectedCategoryForDetails.id);
-            setSelectedCategoryForDetails(null);
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-function CategoryDetailsModal({ category, transactions, date, onClose, onEdit, onDelete }: any) {
-  const start = startOfMonth(date)
-  const end = endOfMonth(date)
-
-  const filteredTransactions = useMemo(() => {
-    return transactions.filter((t: any) => {
-      const isInCategory = t.category_id === category.id || t.category === category.name
-      const isInMonth = isWithinInterval(new Date(t.date + 'T12:00:00'), { start, end })
-      return isInCategory && isInMonth
-    }).sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [transactions, category, start, end])
-
-  return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md" onClick={onClose}>
-      <div className="bg-white w-full max-w-lg rounded-[2.5rem] p-8 shadow-2xl relative animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-8 top-8 text-slate-300 hover:text-slate-600"><X size={20}/></button>
-        
-        <header className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <span className="text-4xl">{category.icon}</span>
-            <div>
-              <h2 className="text-2xl font-black text-slate-900">{category.name}</h2>
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <ChevronLeft size={14} className="opacity-60" />
-                <span className="text-[10px] font-black uppercase tracking-widest">
-                  {format(date, "MMMM yyyy", { locale: ptBR })}
-                </span>
-              </div>
-            </div>
-          </div>
-          <p className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full w-fit">
-            Total este mês: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(category.spent || 0)}
-          </p>
-
-          <div className="flex gap-2 mt-4">
-             <button 
-               onClick={onEdit}
-               className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-slate-100 text-slate-600 font-bold rounded-xl hover:bg-indigo-50 hover:text-indigo-600 transition-all text-xs"
-             >
-               <Edit3 size={14} /> Editar
-             </button>
-             <button 
-               onClick={onDelete}
-               className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-slate-100 text-slate-400 font-bold rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-all text-xs"
-             >
-               <Trash2 size={14} /> Excluir
-             </button>
-          </div>
-        </header>
-
-        <div className="max-h-[50vh] overflow-y-auto pr-2 no-scrollbar space-y-3">
-          {filteredTransactions.map((t: any) => (
-            <div key={t.id} className="flex justify-between items-center p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-xl bg-white border border-slate-100 flex items-center justify-center text-slate-400 shrink-0">
-                   {t.type === 'income' ? <ArrowUpRight size={18} className="text-emerald-500" /> : <ArrowDownLeft size={18} className="text-rose-500" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                   <p className="text-sm font-bold text-slate-800 truncate">
-                     {t.description.replace(/^PAGAMENTO:\s*/, '')}
-                   </p>
-                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">
-                     {format(new Date(t.date + 'T12:00:00'), "dd 'de' MMMM", { locale: ptBR })}
-                   </p>
-                </div>
-              </div>
-              <p className={`text-sm font-black whitespace-nowrap ${t.type === 'income' ? 'text-emerald-600' : 'text-slate-900'}`}>
-                {t.type === 'expense' ? '- ' : '+ '}
-                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(t.amount)}
-              </p>
-            </div>
-          ))}
-
-          {filteredTransactions.length === 0 && (
-            <div className="text-center py-12 text-slate-400">
-              <p className="text-sm font-medium italic">Nenhuma transação encontrada neste mês.</p>
-            </div>
-          )}
-        </div>
-
-        <button 
-          onClick={onClose}
-          className="w-full py-4 mt-8 bg-slate-900 text-white font-black rounded-3xl shadow-xl active:scale-95 transition-all text-sm uppercase tracking-wider"
-        >
-          Fechar
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function CategoryModal({ onClose, onSave, initialData }: any) {
-  const [name, setName] = useState(initialData?.name || '')
-  const [limit, setLimit] = useState(initialData?.budget_limit || '')
-  const [icon, setIcon] = useState(initialData?.icon || '📁')
-  const [type, setType] = useState(initialData?.type || 'expense')
-
-  return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md" onClick={onClose}>
-      <div className="bg-white w-full max-w-md rounded-[2.5rem] p-8 shadow-2xl relative animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-8 top-8 text-slate-300 hover:text-slate-600"><X size={20}/></button>
-        <h2 className="text-2xl font-bold text-slate-900 mb-8">{initialData ? 'Editar Categoria' : 'Nova Categoria'}</h2>
-        
-        <div className="space-y-6">
-          {/* Type Selection in Modal */}
-          <div className="flex p-1 bg-slate-50 rounded-xl mb-4">
-            <button 
-              onClick={() => setType('expense')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-tighter transition-all ${type === 'expense' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}
-            >
-              Gasto
+        {archived.length > 0 && (
+          <div className="mt-6">
+            <button type="button" onClick={() => setShowArchived(v => !v)} className="flex items-center gap-1.5 text-sm font-medium text-muted px-1 py-1">
+              Arquivadas ({archived.length})
+              <ChevronDown size={16} className={cx('transition', showArchived && 'rotate-180')} />
             </button>
-            <button 
-              onClick={() => setType('income')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-tighter transition-all ${type === 'income' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}
-            >
-              Receita
-            </button>
-            <button 
-              onClick={() => setType('investment')}
-              className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-tighter transition-all ${type === 'investment' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}
-            >
-              Investir
-            </button>
+            {showArchived && (
+              <Card className="mt-2 px-4 divide-y divide-line">
+                {archived.map(({ cat }) => (
+                  <div key={cat.id} className="flex items-center gap-3 py-2.5">
+                    <span className="text-lg">{cat.icon || '📁'}</span>
+                    <span className="flex-1 text-base text-muted truncate">{cat.name}</span>
+                    <button type="button" onClick={() => setArchived(cat, false)} className="text-sm font-medium text-accent flex items-center gap-1 py-1">
+                      <ArchiveRestore size={16} /> Restaurar
+                    </button>
+                  </div>
+                ))}
+              </Card>
+            )}
           </div>
+        )}
+      </Page>
 
-          <div className="flex justify-center mb-2">
-            <div className="flex flex-col items-center gap-2">
-              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Ícone</label>
-              <input type="text" value={icon} onChange={e => setIcon(e.target.value)} className="w-16 h-16 text-center text-3xl bg-slate-50 rounded-2xl border-none outline-indigo-500 shadow-inner" />
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] font-black uppercase text-slate-400 block mb-2 tracking-widest">Nome da Categoria</label>
-            <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={type === 'expense' ? "Ex: Mercado" : type === 'income' ? "Ex: Salário" : "Ex: Caixinha Nubank"} className="w-full p-4 bg-slate-50 rounded-2xl outline-indigo-500 font-bold text-slate-800" />
-          </div>
-          {type === 'expense' && (
-            <div>
-              <label className="text-[10px] font-black uppercase text-slate-400 block mb-2 tracking-widest">Limite Mensal</label>
-              <input type="number" value={limit} onChange={e => setLimit(e.target.value)} placeholder="R$ 0,00" className="w-full p-4 bg-slate-50 rounded-2xl outline-indigo-500 font-bold text-slate-800" />
-            </div>
-          )}
-        </div>
-
-        <button 
-          onClick={() => onSave({ ...initialData, name, budget_limit: type === 'expense' ? parseFloat(limit as string) || 0 : 0, icon, type })}
-          className="w-full py-5 mt-10 bg-indigo-600 text-white font-black rounded-3xl shadow-xl shadow-indigo-600/20 active:scale-95 transition-all text-lg"
-        >
-          {initialData ? 'Salvar Alterações' : 'Criar Agora'}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function CategoryCard({ icon, title, used, limit, items, onClick, type }: any) {
-  const { showValues } = useUI()
-  const percentage = limit > 0 ? Math.min((used / limit) * 100, 100) : 0
-  const isOver = limit > 0 && used >= limit
-  const isIncome = type === 'income'
-
-  return (
-    <div 
-      onClick={onClick}
-      className="bg-white border border-slate-100 p-4 rounded-2xl shadow-sm hover:shadow-md transition-all relative group cursor-pointer active:scale-[0.98]"
-    >
-      <div className="flex justify-between items-center mb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center shrink-0 text-xl">
-            {icon}
-          </div>
-          <div className="flex flex-col leading-tight min-w-0">
-            <span className="text-xs font-bold text-slate-700 truncate">{title}</span>
-            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-              {items} {items === 1 ? 'item' : 'itens'}
-            </span>
-          </div>
-        </div>
-        
-        <div className="text-right shrink-0">
-           <span className={`text-xs font-black ${isIncome ? 'text-emerald-600' : 'text-slate-900'}`}>
-              {showValues 
-                ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(used)
-                : '••••'
-              }
-              {!isIncome && limit > 0 && (
-                <span className="text-slate-300 font-medium ml-1"> / {showValues 
-                  ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(limit)
-                  : '••••'
-                }</span>
+      <CategorySheet
+        category={details}
+        transactions={monthTx.filter(t => t.type === type)}
+        month={month}
+        onClose={() => setDetails(null)}
+        onEdit={setEditingTx}
+        footer={
+          details && (
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  openForm(details)
+                  setDetails(null)
+                }}
+              >
+                <Pencil size={17} /> Editar
+              </Button>
+              {hasAnyTransaction(details) ? (
+                <Button variant="secondary" onClick={() => setArchived(details, true)}>
+                  <Archive size={17} /> Arquivar
+                </Button>
+              ) : (
+                <Button
+                  variant="dangerSoft"
+                  onClick={() => {
+                    setToDelete(details)
+                    setDetails(null)
+                  }}
+                >
+                  <Trash2 size={17} /> Excluir
+                </Button>
               )}
-           </span>
-        </div>
-      </div>
+            </div>
+          )
+        }
+      />
 
-      {!isIncome && limit > 0 && (
-        <div className="h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
-          <div 
-            className={`h-full transition-all duration-1000 ${isOver ? 'bg-rose-500' : 'bg-indigo-600'}`}
-            style={{ width: `${percentage}%` }}
-          />
-        </div>
-      )}
-      {!isIncome && limit === 0 && (
-         <div className="mt-1 flex justify-end">
-             <span className="text-[9px] font-black uppercase tracking-widest text-slate-300">Sem limite</span>
-         </div>
-      )}
-      {/* Total Recebido label removed as per user request */}
-    </div>
+      {/* Criar / editar categoria */}
+      <Sheet
+        open={!!form}
+        onClose={() => setForm(null)}
+        title={form?.id ? 'Editar categoria' : 'Nova categoria'}
+        footer={<Button onClick={save}>{form?.id ? 'Salvar' : 'Criar categoria'}</Button>}
+      >
+        {form && (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <div className="w-12 h-12 rounded-2xl bg-surface-2 flex items-center justify-center text-2xl shrink-0">{form.icon || '📁'}</div>
+              <input
+                className={inputClass}
+                placeholder="Nome"
+                aria-label="Nome da categoria"
+                value={form.name ?? ''}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-8 gap-1.5">
+              {EMOJIS.map(e => (
+                <button
+                  key={e}
+                  type="button"
+                  onClick={() => setForm({ ...form, icon: e })}
+                  className={cx('h-10 rounded-xl text-lg flex items-center justify-center', form.icon === e ? 'bg-primary-soft ring-2 ring-primary' : 'bg-surface-2')}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+            <Field label="Ou digite outro emoji">
+              <input className={inputClass} value={form.icon ?? ''} maxLength={4} onChange={e => setForm({ ...form, icon: e.target.value })} />
+            </Field>
+            <Field label={LABELS[(form.type || type) as TransactionType].limit} hint="Deixe 0 para não acompanhar limite.">
+              <input
+                className={inputClass}
+                inputMode="decimal"
+                placeholder="0,00"
+                value={limitText}
+                onChange={e => setLimitText(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+      </Sheet>
+
+      <ConfirmSheet
+        open={!!toDelete}
+        title="Excluir categoria?"
+        text="Ela não tem nenhum lançamento, então nada mais é afetado."
+        confirmLabel="Excluir"
+        onClose={() => setToDelete(null)}
+        onConfirm={async () => {
+          if (toDelete && (await deleteCategory(toDelete.id))) showToast('Categoria excluída', 'success')
+          setToDelete(null)
+        }}
+      />
+
+      {editingTx && <AddTransaction editingTransaction={editingTx} onClose={() => setEditingTx(null)} />}
+    </>
   )
 }

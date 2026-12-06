@@ -60,6 +60,24 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     load()
   }, [load])
 
+  // Tema: aplica a classe .dark no <html> e guarda a escolha para o próximo carregamento
+  const themePref = profile?.theme
+  useEffect(() => {
+    if (!themePref) return
+    localStorage.setItem('theme', themePref)
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      const dark = themePref === 'dark' || (themePref === 'system' && media.matches)
+      document.documentElement.classList.toggle('dark', dark)
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0c0d12' : '#f6f7fb')
+    }
+    apply()
+    if (themePref === 'system') {
+      media.addEventListener('change', apply)
+      return () => media.removeEventListener('change', apply)
+    }
+  }, [themePref])
+
   const updateProfile: ProfileContextType['updateProfile'] = async changes => {
     if (!user) return false
     const { data, error } = await supabase

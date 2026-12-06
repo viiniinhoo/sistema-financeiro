@@ -28,12 +28,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className={`max-w-sm w-full px-4 py-3 rounded-2xl shadow-xl text-xs font-bold animate-in slide-in-from-top-2 ${
+            className={`max-w-sm w-full px-4 py-3 rounded-2xl shadow-xl text-sm font-medium anim-down ${
               t.kind === 'error'
-                ? 'bg-rose-600 text-white'
+                ? 'bg-expense text-white'
                 : t.kind === 'success'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-900 text-white'
+                  ? 'bg-income text-white dark:text-app'
+                  : 'bg-ink text-app'
             }`}
           >
             {t.message}

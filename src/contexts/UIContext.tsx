@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useProfile } from './ProfileContext'
 
 type UIContextType = {
@@ -10,6 +10,9 @@ type UIContextType = {
   setIsAddOpen: (open: boolean) => void
   addType: 'income' | 'expense' | 'investment'
   setAddType: (type: 'income' | 'expense' | 'investment') => void
+  // Mês em foco, compartilhado entre Início, Extrato, Orçamento e Recorrentes
+  month: Date
+  setMonth: (d: Date) => void
 }
 
 const UIContext = createContext<UIContextType>({
@@ -21,14 +24,23 @@ const UIContext = createContext<UIContextType>({
   setIsAddOpen: () => {},
   addType: 'expense',
   setAddType: () => {},
+  month: new Date(),
+  setMonth: () => {},
 })
 
 export const UIProvider = ({ children }: { children: React.ReactNode }) => {
-  const [isBottomNavVisible, setBottomNavVisible] = useState(true)
+  // Contador: cada painel aberto esconde a barra inferior; ela volta quando todos fecham
+  const [hiddenCount, setHiddenCount] = useState(0)
+  const isBottomNavVisible = hiddenCount === 0
+  const setBottomNavVisible = useCallback(
+    (visible: boolean) => setHiddenCount(c => Math.max(0, c + (visible ? -1 : 1))),
+    []
+  )
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [addType, setAddType] = useState<'income' | 'expense' | 'investment'>('expense')
   const { profile } = useProfile()
   const [showValues, setShowValues] = useState(false)
+  const [month, setMonth] = useState(() => new Date())
   const appliedForUser = useRef<string | null>(null)
 
   // Ao abrir o app, os valores começam ocultos ou visíveis conforme a preferência da pessoa
@@ -50,7 +62,9 @@ export const UIProvider = ({ children }: { children: React.ReactNode }) => {
       isAddOpen,
       setIsAddOpen,
       addType,
-      setAddType
+      setAddType,
+      month,
+      setMonth,
     }}>
       {children}
     </UIContext.Provider>
