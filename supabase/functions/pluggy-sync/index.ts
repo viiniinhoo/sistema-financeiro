@@ -109,13 +109,22 @@ async function upsertAccounts(
     }
     const { data: existing } = await db
       .from('accounts')
-      .select('id')
+      .select('id, closing_day, due_day, credit_limit')
       .eq('household_id', conn.household_id)
       .eq('external_id', p.id)
       .maybeSingle()
     if (existing) {
-      // Nome e cor escolhidos no app são preservados
-      await db.from('accounts').update(row).eq('id', existing.id)
+      // Nome e cor escolhidos no app são preservados. Fechamento, vencimento e limite
+      // editados no app também: o banco só preenche o que estiver vazio
+      await db
+        .from('accounts')
+        .update({
+          ...row,
+          closing_day: existing.closing_day ?? row.closing_day,
+          due_day: existing.due_day ?? row.due_day,
+          credit_limit: existing.credit_limit ?? row.credit_limit,
+        })
+        .eq('id', existing.id)
       out.push({ appId: existing.id, p, isCard })
     } else {
       const name = `${conn.institution ?? ''} ${p.marketingName || p.name}`.trim()

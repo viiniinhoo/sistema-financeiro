@@ -178,19 +178,21 @@ export function Accounts() {
                         <div className="min-w-0 flex-1">
                           <p className="text-base font-medium text-ink truncate">{c.name}</p>
                           <p className="text-xs text-muted truncate">
-                            Fecha dia {c.closing_day} · vence dia {c.due_day}
+                            {c.closing_day && c.due_day ? `Fecha dia ${c.closing_day} · vence dia ${c.due_day}` : 'Toque em Editar e informe o fechamento e o vencimento'}
                             {ownerName(c.owner_user_id) ? ` · ${ownerName(c.owner_user_id)}` : ''}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-end justify-between gap-2 mt-3">
                         <div>
-                          <p className="text-xs text-muted">Fatura aberta · fecha {dm(inv.open.closing)}</p>
+                          <p className="text-xs text-muted">
+                            Fatura aberta · fecha {dm(inv.open.closing)} · vence {dm(inv.open.due)}
+                          </p>
                           <Amount value={inv.open.total} className="block text-lg font-semibold text-ink" />
                         </div>
                         {closedPending && (
                           <div className="text-right">
-                            <p className="text-xs text-warn font-semibold">Fechada · vence {dm(inv.closed.due)}</p>
+                            <p className="text-xs text-warn font-semibold">Anterior, fechou {dm(inv.closed.closing)} · vence {dm(inv.closed.due)}</p>
                             <Amount value={inv.closed.total} className="block text-base font-semibold text-ink" />
                           </div>
                         )}
