@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { AlertTriangle, Check, CheckCheck, Inbox, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, Inbox, Repeat, X } from 'lucide-react'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { usePeople } from '../hooks/usePeople'
 import { useToast } from '../contexts/ToastContext'
 import { cleanDescription, parseTxDate } from '../lib/finance'
+import { looksLikeRecurring } from '../lib/recurring'
 import { Amount, Button, Card, EmptyState, EyeToggle, Page, Segmented, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { Transaction } from '../types/finance'
@@ -14,7 +15,7 @@ import type { Transaction } from '../types/finance'
 // Caixa de revisão do Open Finance: nada entra nas contas sem passar por aqui.
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
 export function Review() {
-  const { pendingImports, ignoredImports, transactions, categories, accounts, reviewImports } = useFinanceData()
+  const { pendingImports, ignoredImports, transactions, categories, accounts, recurringItems, reviewImports } = useFinanceData()
   const { people, me, ownerOf, nameOf, defaultScope } = usePeople()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -74,17 +75,36 @@ export function Review() {
     return map
   }, [items, pendingImports, ignoredImports, transactions, ownerOf])
 
-  const catOf = (t: Transaction) => cats[t.id] ?? t.category_id ?? ''
+  // Parece uma assinatura ou conta fixa cadastrada? Ao confirmar, fica ligada a ela (e conta como paga no mês)
+  const recurringOf = useMemo(() => {
+    const map = new Map<string, (typeof recurringItems)[number]>()
+    const active = recurringItems.filter(r => r.is_active)
+    for (const p of items) {
+      const hit = !p.recurring_item_id && active.find(r => looksLikeRecurring(p, r))
+      if (hit) map.set(p.id, hit)
+    }
+    return map
+  }, [items, recurringItems])
+
+  const catOf = (t: Transaction) => cats[t.id] ?? t.category_id ?? recurringOf.get(t.id)?.category_id ?? ''
   const safe = items.filter(t => !dupOf.has(t.id) && !transferOf.has(t.id) && !t.notes)
 
   const confirm = async (list: Transaction[]) => {
     setBusy(true)
-    // Agrupa pela categoria escolhida para gravar em poucas chamadas
-    const groups = new Map<string, string[]>()
-    for (const t of list) groups.set(catOf(t), [...(groups.get(catOf(t)) ?? []), t.id])
+    // Agrupa pela categoria escolhida (e pelo recorrente reconhecido) para gravar em poucas chamadas
+    const groups = new Map<string, { cat: string; rec: string | null; ids: string[] }>()
+    for (const t of list) {
+      const rec = recurringOf.get(t.id)?.id ?? null
+      const key = `${catOf(t)}|${rec ?? ''}`
+      const g = groups.get(key) ?? { cat: catOf(t), rec, ids: [] }
+      g.ids.push(t.id)
+      groups.set(key, g)
+    }
     let ok = true
-    for (const [cat, ids] of groups) {
-      ok = (await reviewImports(ids, { status: 'confirmed', category_id: cat || null })) && ok
+    for (const g of groups.values()) {
+      const changes: Partial<Transaction> = { status: 'confirmed', category_id: g.cat || null }
+      if (g.rec) changes.recurring_item_id = g.rec
+      ok = (await reviewImports(g.ids, changes)) && ok
     }
     setBusy(false)
     if (ok) showToast(list.length === 1 ? 'Confirmado' : `${list.length} confirmados`, 'success')
@@ -174,6 +194,16 @@ export function Review() {
                             : dup
                             ? `Parece já lançado: “${cleanDescription(dup.description)}” em ${format(parseTxDate(dup.date), 'dd/MM')}.`
                             : t.notes}
+                        </span>
+                      </div>
+                    )}
+
+                    {!transfer && !dup && !t.notes && recurringOf.get(t.id) && (
+                      <div className="mt-3 rounded-xl bg-primary-soft text-accent text-xs px-3 py-2 flex gap-2">
+                        <Repeat size={15} className="shrink-0 mt-px" />
+                        <span>
+                          Parece {recurringOf.get(t.id)!.kind === 'subscription' ? 'a assinatura' : 'a conta fixa'} “{recurringOf.get(t.id)!.name}”. Ao
+                          confirmar, ela fica paga no mês.
                         </span>
                       </div>
                     )}

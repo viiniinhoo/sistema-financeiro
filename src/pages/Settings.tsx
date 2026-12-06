@@ -167,7 +167,7 @@ export function Settings() {
             <Switch checked={profile.hide_values_default} onChange={v => updateProfile({ hide_values_default: v })} />
           </Row>
           {people.length > 1 && (
-            <Row label="Visão ao abrir" hint="Com qual visão o Início, Contas e cartões e Revisar importados abrem. Dá para trocar na hora pelo seletor.">
+            <Row label="Visão ao abrir" hint="Com qual visão o Início, Orçamento, Relatórios, Contas e cartões e Revisar importados abrem. Dá para trocar na hora pelo seletor.">
               <Segmented
                 value={profile.default_view ?? ''}
                 onChange={v => updateProfile({ default_view: v })}

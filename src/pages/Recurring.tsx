@@ -15,7 +15,7 @@ type FormState = Partial<RecurringItem> & { amountText: string; dayText: string 
 const ICONS = ['🏠', '💡', '💧', '🔥', '📶', '📱', '🚗', '🏥', '🎓', '🛡️', '🎬', '🎵', '📺', '☁️', '🎮', '💳']
 
 export function Recurring() {
-  const { recurringItems, categories, isRecurringPaid, toggleBillPaid, upsertRecurring, deleteRecurring } = useFinanceData()
+  const { recurringItems, categories, isRecurringPaid, recurringPaymentIn, toggleBillPaid, upsertRecurring, deleteRecurring } = useFinanceData()
   const { month, setMonth } = useUI()
   const { showToast } = useToast()
   const [filter, setFilter] = useState<Filter>('all')
@@ -93,7 +93,7 @@ export function Recurring() {
       name: form.name.trim(),
       amount,
       day: d,
-      auto_post: form.kind === 'subscription',
+      auto_post: form.auto_post ?? false,
     })
     if (ok) {
       showToast(form.id ? 'Recorrente atualizado' : 'Recorrente criado', 'success')
@@ -206,8 +206,12 @@ export function Recurring() {
                         </div>
                         <Amount value={Number(r.amount)} className="text-base font-semibold text-ink" />
                       </button>
-                      {paid && isSub ? (
-                        <span className="w-9 h-9 rounded-full bg-income-soft text-income flex items-center justify-center shrink-0" title="Lançada automaticamente">
+                      {paid && recurringPaymentIn(r, month)?.source !== 'recurring' ? (
+                        // Pago pelo banco (ou lançado à mão): não dá para desfazer daqui
+                        <span
+                          className="w-9 h-9 rounded-full bg-income-soft text-income flex items-center justify-center shrink-0"
+                          title={recurringPaymentIn(r, month)?.source === 'open_finance' ? 'Pago: veio do banco' : 'Pago: já está no extrato'}
+                        >
                           <Check size={18} strokeWidth={2.6} />
                         </span>
                       ) : paid ? (
@@ -220,7 +224,7 @@ export function Recurring() {
                         >
                           <Check size={18} strokeWidth={2.6} />
                         </button>
-                      ) : isSub ? (
+                      ) : r.auto_post ? (
                         <span className="w-9 text-center text-xs text-muted shrink-0" title="Lançada automaticamente no dia">
                           auto
                         </span>
@@ -342,6 +346,15 @@ export function Recurring() {
                 ))}
               </div>
             </div>
+            <label className="flex items-center justify-between gap-3 p-3 pl-4 rounded-2xl bg-surface-2">
+              <span>
+                <span className="block text-sm font-semibold text-ink">Lançar sozinho todo mês</span>
+                <span className="block text-xs text-muted">
+                  Só para o que é pago fora dos bancos conectados. Pago por conta ou cartão conectado já chega pelo banco.
+                </span>
+              </span>
+              <Switch checked={form.auto_post ?? false} onChange={v => setForm({ ...form, auto_post: v })} />
+            </label>
             {form.id && (
               <label className="flex items-center justify-between gap-3 p-3 pl-4 rounded-2xl bg-surface-2">
                 <span>

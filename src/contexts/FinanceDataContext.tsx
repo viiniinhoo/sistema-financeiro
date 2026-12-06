@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
 import { useToast } from './ToastContext'
 import { dateForDayInMonth, isInMonth } from '../lib/finance'
+import { looksLikeRecurring } from '../lib/recurring'
 import type {
   Account,
   BankConnection,
@@ -35,7 +36,9 @@ type FinanceDataContextType = {
   loading: boolean
   isSyncing: boolean
   refreshData: () => Promise<void>
-  isRecurringPaid: (item: { id: string; name: string }, month: Date) => boolean
+  isRecurringPaid: (item: RecurringRef, month: Date) => boolean
+  // Lançamento que pagou o recorrente no mês (manual, do app ou vindo do banco)
+  recurringPaymentIn: (item: RecurringRef, month: Date) => Transaction | undefined
   toggleBillPaid: (itemId: string, isPaid: boolean, date: Date) => Promise<void>
   upsertCategory: (cat: Partial<Category> & { name: string }) => Promise<boolean>
   deleteCategory: (id: string) => Promise<boolean>
@@ -71,6 +74,8 @@ export type PluggyResult = {
   institution?: string | null
   errors?: string[]
 }
+
+type RecurringRef = { id: string; name: string; amount?: number }
 
 const FinanceDataContext = createContext<FinanceDataContextType | null>(null)
 
@@ -118,14 +123,18 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
     [categories]
   )
 
-  // Já existe lançamento deste recorrente no mês? (vínculo novo ou, para dados antigos, pelo nome)
-  const hasPostingInMonth = (txs: Transaction[], item: { id: string; name: string }, month: Date) =>
-    txs.some(
+  // Lançamento deste recorrente no mês: pelo vínculo, pelo nome igual (dados antigos)
+  // ou pelo que veio do banco com nome parecido e valor próximo (ex.: "NETFLIX.COM")
+  const postingInMonth = (txs: Transaction[], item: RecurringRef, month: Date) =>
+    txs.find(
       t =>
         isInMonth(t.date, month) &&
         (t.recurring_item_id === item.id ||
-          (!t.recurring_item_id && t.description.trim().toLowerCase() === item.name.trim().toLowerCase()))
+          (!t.recurring_item_id &&
+            (t.description.trim().toLowerCase() === item.name.trim().toLowerCase() ||
+              (item.amount !== undefined && looksLikeRecurring(t, { name: item.name, amount: item.amount })))))
     )
+  const hasPostingInMonth = (txs: Transaction[], item: RecurringRef, month: Date) => !!postingInMonth(txs, item, month)
 
   // Assinaturas ativas com lançamento automático: lança a do mês atual se ainda não existir
   const autoPostSubscriptions = async (items: RecurringItem[], txs: Transaction[], cats: Category[], hid: string) => {
@@ -134,7 +143,8 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
     try {
       const now = new Date()
       const toInsert = items
-        .filter(i => i.kind === 'subscription' && i.is_active && i.auto_post)
+        // Só o que estiver com "Lançar sozinho todo mês" ligado (pago fora dos bancos conectados)
+        .filter(i => i.is_active && i.auto_post)
         .filter(i => !hasPostingInMonth(txs, i, now))
         .map(i => ({
           household_id: hid,
@@ -237,7 +247,12 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
   // Recorrentes: pago / não pago
   // ---------------------------------------------------------------------
   const isRecurringPaid = useCallback(
-    (item: { id: string; name: string }, month: Date) => hasPostingInMonth(transactions, item, month),
+    (item: RecurringRef, month: Date) => hasPostingInMonth(transactions, item, month),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions]
+  )
+  const recurringPaymentIn = useCallback(
+    (item: RecurringRef, month: Date) => postingInMonth(transactions, item, month),
     [transactions]
   )
 
@@ -265,14 +280,19 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         return
       }
     } else {
-      const inMonth = transactions.filter(
+      // Só desfaz o que foi marcado no app; o que veio do banco nunca é apagado por aqui
+      const target = transactions.find(
         t =>
           isInMonth(t.date, date) &&
+          t.source === 'recurring' &&
           (t.recurring_item_id === item.id ||
             (!t.recurring_item_id && t.description.trim().toLowerCase() === item.name.trim().toLowerCase()))
       )
-      const target = inMonth[0]
-      if (target) {
+      if (!target) {
+        showToast('Esse pagamento veio do banco. Para desfazer, edite o lançamento no Extrato.', 'error')
+        return
+      }
+      {
         const { error } = await supabase.from('transactions').delete().eq('id', target.id)
         if (error) {
           showToast(ERRO_EXCLUIR, 'error')
@@ -407,8 +427,9 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       category: item.category_id ? categories.find(c => c.id === item.category_id)?.name ?? null : item.category ?? null,
       icon: item.icon || (item.kind === 'subscription' ? '💳' : '🧾'),
       is_active: item.is_active ?? true,
-      // Assinaturas entram sozinhas no extrato; contas fixas são marcadas como pagas à mão
-      auto_post: item.auto_post ?? item.kind === 'subscription',
+      // Com os bancos conectados, nada é lançado sozinho por padrão: o pagamento chega pelo banco.
+      // Ligar só para o que é pago fora das contas conectadas.
+      auto_post: item.auto_post ?? false,
       payment_method: item.payment_method ?? (item.kind === 'subscription' ? 'Crédito' : null),
     })
 
@@ -554,6 +575,7 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
         isSyncing,
         refreshData,
         isRecurringPaid,
+        recurringPaymentIn,
         toggleBillPaid,
         upsertCategory,
         deleteCategory,
