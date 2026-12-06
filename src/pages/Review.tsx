@@ -2,15 +2,26 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { AlertTriangle, Check, CheckCheck, Inbox, Repeat, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, Inbox, Repeat, Search, X } from 'lucide-react'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { usePeople } from '../hooks/usePeople'
 import { useToast } from '../contexts/ToastContext'
 import { cleanDescription, parseTxDate } from '../lib/finance'
 import { looksLikeRecurring } from '../lib/recurring'
-import { Amount, Button, Card, EmptyState, EyeToggle, Page, Segmented, TopBar } from '../components/ui'
+import { Amount, Button, Card, EmptyState, EyeToggle, IconButton, Page, Segmented, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { Transaction } from '../types/finance'
+
+// Busca: trecho da descrição (sem ligar para acento/maiúscula) ou valor ("36,84", "36.84", "R$ 36", "509")
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+function matchesSearch(t: Transaction, q: string) {
+  const query = q.trim()
+  if (!query) return true
+  if (fold(t.description).includes(fold(query))) return true
+  const digits = query.replace(/r\$|\s/gi, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace('.', ',')
+  if (!/^\d+(,\d{0,2})?$/.test(digits)) return false
+  return (Number(t.amount) || 0).toFixed(2).replace('.', ',').startsWith(digits)
+}
 
 // Caixa de revisão do Open Finance: nada entra nas contas sem passar por aqui.
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
@@ -24,13 +35,16 @@ export function Review() {
   // Visão: abre em "Meu" (cada um revisa os próprios); dá para ver os da outra pessoa ou os do casal
   const [picked, setPicked] = useState<string | null>(null)
   const scope = picked ?? defaultScope ?? me?.userId ?? 'all'
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [search, setSearch] = useState('')
 
   const items = useMemo(
     () =>
       pendingImports
         .filter(t => scope === 'all' || ownerOf(t) === scope)
+        .filter(t => matchesSearch(t, search))
         .sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description)),
-    [pendingImports, scope, ownerOf]
+    [pendingImports, scope, ownerOf, search]
   )
   const countOf = (id: string) => pendingImports.filter(t => id === 'all' || ownerOf(t) === id).length
 
@@ -120,8 +134,35 @@ export function Review() {
 
   return (
     <>
-      <TopBar title="Revisar importados" right={<EyeToggle />} />
+      <TopBar
+        title="Revisar importados"
+        right={
+          <>
+            <IconButton
+              label="Buscar"
+              active={searchOpen}
+              onClick={() => {
+                setSearchOpen(o => !o)
+                if (searchOpen) setSearch('')
+              }}
+            >
+              {searchOpen ? <X size={19} /> : <Search size={19} />}
+            </IconButton>
+            <EyeToggle />
+          </>
+        }
+      />
       <Page>
+        {searchOpen && (
+          <input
+            autoFocus
+            type="search"
+            placeholder="Buscar por descrição ou valor (ex.: ifood, 36,84)"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className={cx(inputClass, 'mb-3 anim-down')}
+          />
+        )}
         {people.length > 1 && (
           <Segmented
             value={scope}
