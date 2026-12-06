@@ -7,7 +7,7 @@ import { useFinanceData } from '../hooks/useFinanceData'
 import { usePeople } from '../hooks/usePeople'
 import { useToast } from '../contexts/ToastContext'
 import { cleanDescription, parseTxDate } from '../lib/finance'
-import { Amount, Button, Card, EmptyState, EyeToggle, Page, TopBar } from '../components/ui'
+import { Amount, Button, Card, EmptyState, EyeToggle, Page, Segmented, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { Transaction } from '../types/finance'
 
@@ -15,16 +15,23 @@ import type { Transaction } from '../types/finance'
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
 export function Review() {
   const { pendingImports, transactions, categories, accounts, reviewImports } = useFinanceData()
-  const { ownerOf, nameOf } = usePeople()
+  const { people, me, ownerOf, nameOf } = usePeople()
   const { showToast } = useToast()
   const navigate = useNavigate()
   const [cats, setCats] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  // Visão: abre em "Meu" (cada um revisa os próprios); dá para ver os da outra pessoa ou os do casal
+  const [picked, setPicked] = useState<string | null>(null)
+  const scope = picked ?? me?.userId ?? 'all'
 
   const items = useMemo(
-    () => pendingImports.slice().sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description)),
-    [pendingImports]
+    () =>
+      pendingImports
+        .filter(t => scope === 'all' || ownerOf(t) === scope)
+        .sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description)),
+    [pendingImports, scope, ownerOf]
   )
+  const countOf = (id: string) => pendingImports.filter(t => id === 'all' || ownerOf(t) === id).length
 
   // Possível duplicado: lançamento já confirmado (feito à mão) com o mesmo valor e tipo, até 3 dias de diferença, da mesma pessoa
   const dupOf = useMemo(() => {
@@ -72,11 +79,22 @@ export function Review() {
     <>
       <TopBar title="Revisar importados" right={<EyeToggle />} />
       <Page>
+        {people.length > 1 && (
+          <Segmented
+            value={scope}
+            onChange={setPicked}
+            className="mb-3 md:max-w-sm"
+            options={[
+              ...people.map(p => ({ value: p.userId, label: `${p.isMe ? 'Meu' : p.name} (${countOf(p.userId)})` })),
+              { value: 'all', label: `Nosso (${countOf('all')})` },
+            ]}
+          />
+        )}
         {items.length === 0 ? (
           <Card>
             <EmptyState
               icon={<Inbox size={22} />}
-              title="Nada para revisar"
+              title={scope === 'all' || pendingImports.length === 0 ? 'Nada para revisar' : `Nada para revisar ${scope === me?.userId ? 'no seu nome' : 'no nome de ' + (people.find(p => p.userId === scope)?.name ?? '')}`}
               text="Quando o banco trouxer lançamentos novos, eles aparecem aqui antes de entrar nas contas."
               action={
                 <Button variant="secondary" full={false} onClick={() => navigate('/contas')}>

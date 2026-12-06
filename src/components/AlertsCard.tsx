@@ -23,13 +23,14 @@ export function AlertsCard() {
   const alerts = useMemo<Alert[]>(() => {
     const now = new Date()
     const list: Alert[] = []
-    // 0) Importados do banco esperando revisão
-    if (pendingImports.length) {
+    // 0) Meus importados do banco esperando revisão (cada um revisa os próprios)
+    const myPending = me ? pendingImports.filter(t => ownerOf(t) === me.userId).length : pendingImports.length
+    if (myPending) {
       list.push({
         key: 'review',
         tone: 'warn',
         icon: <Inbox size={18} />,
-        text: `${pendingImports.length} lançamento${pendingImports.length > 1 ? 's' : ''} do banco para revisar.`,
+        text: `${myPending} lançamento${myPending > 1 ? 's' : ''} do seu banco para revisar.`,
         to: '/revisar',
       })
     }
