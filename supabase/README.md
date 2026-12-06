@@ -14,6 +14,7 @@ se algo não bater, nada é gravado.
 | 3b | `migrations/03b_reverter_regras.sql` | Emergência: desfaz o 3 | Só regras de acesso |
 | 4 | `migrations/04_sincronizar_recorrentes.sql` | Mantém recorrentes em dia com as tabelas antigas | Só acrescenta |
 | 5 | `migrations/05_open_finance_importacao.sql` | Data de corte e último erro nas conexões; status `ignored` nos lançamentos | Só acrescenta |
+| 6 | `migrations/06_sincronizacao_automatica.sql` | Agenda a função `pluggy-sync` às 7h e 19h (pg_cron + Vault) | Não mexe em dados |
 
 ## Open Finance (função `pluggy-sync`)
 
@@ -44,3 +45,8 @@ Usada para conferir que nada se perdeu.
 | Lar de todos os dados | `11111111-1111-1111-1111-111111111111` |
 
 Os números de lançamentos podem crescer entre o diagnóstico e os scripts, se alguém cadastrar algo. Por isso cada script compara o "antes" e o "depois" dele mesmo.
+
+Sincronização automática: o script 06 agenda a chamada com o cabeçalho `x-cron-secret`. A senha fica no Vault
+(`pluggy_cron_secret`) e precisa ser a mesma do segredo `SYNC_CRON_SECRET` da função.
+Para ver se rodou: `select * from cron.job_run_details order by start_time desc limit 5;`
+e a coluna `last_sync_at` de `bank_connections`.
