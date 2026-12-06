@@ -176,20 +176,28 @@ export function Settings() {
             />
           </Row>
           {accounts.some(a => !a.is_archived) && (
-            <Row label="Conta padrão" hint="Já vem escolhida no novo lançamento.">
+            <Row
+              label="Conta ou cartão padrão"
+              hint="Já vem marcado no novo gasto. Escolha onde você mais gasta; se for um cartão, o pagamento já vem como Crédito."
+            >
               <select
                 className={cx(inputClass, 'h-10 w-[180px] appearance-none text-sm')}
                 value={profile.default_account_id ?? ''}
                 onChange={e => updateProfile({ default_account_id: e.target.value || null })}
               >
-                <option value="">Nenhuma</option>
-                {accounts
-                  .filter(a => !a.is_archived)
-                  .map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
+                <option value="">Nenhum</option>
+                {(['bank', 'card'] as const).map(group => {
+                  const list = accounts.filter(a => !a.is_archived && (group === 'card') === (a.type === 'credit_card'))
+                  return list.length ? (
+                    <optgroup key={group} label={group === 'card' ? 'Cartões' : 'Contas'}>
+                      {list.map(a => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null
+                })}
               </select>
             </Row>
           )}

@@ -31,15 +31,20 @@ export function AddTransaction({ onClose, editingTransaction }: { onClose: () =>
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [date, setDate] = useState(editing?.date?.slice(0, 10) || new Date().toLocaleDateString('sv-SE'))
   const [installments, setInstallments] = useState(1)
+  const defaultAccount = accounts.find(a => a.id === profile?.default_account_id && !a.is_archived) ?? null
+  // Se a conta padrão for um cartão, o pagamento já vem como Crédito
   const [paymentMethod, setPaymentMethod] = useState<string>(
-    editing?.payment_method || profile?.default_payment_method || 'Pix'
+    editing?.payment_method ||
+      (defaultAccount?.type === 'credit_card' ? 'Crédito' : profile?.default_payment_method) ||
+      'Pix'
   )
   const activeAccounts = accounts.filter(a => !a.is_archived || a.id === editing?.account_id)
-  const [accountId, setAccountId] = useState<string | null>(() => {
-    if (editing) return editing.account_id
-    const def = profile?.default_account_id
-    return def && accounts.some(a => a.id === def && !a.is_archived) ? def : null
-  })
+  const [chosenAccountId, setAccountId] = useState<string | null>(() =>
+    editing ? editing.account_id : defaultAccount?.id ?? null
+  )
+  // Receita e investimento não entram em cartão de crédito: nesses casos o cartão padrão é ignorado
+  const chosenIsCard = accounts.find(a => a.id === chosenAccountId)?.type === 'credit_card'
+  const accountId = chosenIsCard && type !== 'expense' && editing?.account_id !== chosenAccountId ? null : chosenAccountId
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [confirm, setConfirm] = useState<null | 'delete' | 'editScope'>(null)
 
