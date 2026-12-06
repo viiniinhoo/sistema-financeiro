@@ -2,7 +2,7 @@
 
 export type TransactionType = 'income' | 'expense' | 'investment'
 export type TransactionSource = 'manual' | 'recurring' | 'import' | 'open_finance'
-export type TransactionStatus = 'confirmed' | 'pending_review'
+export type TransactionStatus = 'confirmed' | 'pending_review' | 'ignored'
 export type PaymentMethod = 'Pix' | 'Débito' | 'Crédito'
 
 export interface Transaction {
@@ -137,4 +137,19 @@ export interface CategoryRule {
   account_id: string | null
   priority: number
   created_at: string
+}
+
+export interface BankConnection {
+  id: string
+  household_id: string
+  user_id: string
+  provider: string
+  item_id: string
+  institution: string | null
+  status: string | null
+  last_sync_at: string | null
+  import_from: string | null
+  last_error: string | null
+  created_at: string
+  updated_at: string
 }

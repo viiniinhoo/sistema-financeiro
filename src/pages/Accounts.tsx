@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { Archive, ArchiveRestore, Landmark, Pencil, Plus } from 'lucide-react'
 import { AccountIcon } from '../components/AccountIcon'
+import { OpenFinanceCard } from '../components/OpenFinanceCard'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { usePeople } from '../hooks/usePeople'
 import { useToast } from '../contexts/ToastContext'
@@ -19,7 +20,7 @@ const dm = (d: string) => format(parseTxDate(d), 'dd/MM')
 type Form = Partial<Account> & { balanceText: string; limitText: string; closingText: string; dueText: string }
 
 export function Accounts() {
-  const { accounts, transactions, upsertAccount } = useFinanceData()
+  const { accounts, transactions, balanceTransactions, upsertAccount } = useFinanceData()
   const { people } = usePeople()
   const { showToast } = useToast()
   const [form, setForm] = useState<Form | null>(null)
@@ -33,10 +34,10 @@ export function Accounts() {
   const banks = active.filter(a => a.type !== 'credit_card')
   const cards = active.filter(a => a.type === 'credit_card')
 
-  const balances = useMemo(() => new Map(accounts.map(a => [a.id, accountBalance(a, transactions)])), [accounts, transactions])
+  const balances = useMemo(() => new Map(accounts.map(a => [a.id, accountBalance(a, balanceTransactions)])), [accounts, balanceTransactions])
   const invoices = useMemo(
-    () => new Map(accounts.filter(a => a.type === 'credit_card').map(a => [a.id, cardInvoices(a, transactions)])),
-    [accounts, transactions]
+    () => new Map(accounts.filter(a => a.type === 'credit_card').map(a => [a.id, cardInvoices(a, balanceTransactions)])),
+    [accounts, balanceTransactions]
   )
 
   const totalBanks = banks.reduce((s, a) => s + (balances.get(a.id) ?? 0), 0)
@@ -193,6 +194,8 @@ export function Accounts() {
             </section>
           )}
         </div>
+
+        <OpenFinanceCard />
 
         <Button variant="secondary" className="md:max-w-xs" onClick={() => openForm()}>
           <Plus size={18} /> Nova conta ou cartão

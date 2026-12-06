@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays, format } from 'date-fns'
-import { AlertTriangle, CalendarClock, ChevronRight, CreditCard, History } from 'lucide-react'
+import { AlertTriangle, CalendarClock, ChevronRight, CreditCard, History, Inbox } from 'lucide-react'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { useProfile } from '../contexts/ProfileContext'
 import { usePeople } from '../hooks/usePeople'
@@ -14,7 +14,7 @@ type Alert = { key: string; tone: 'warn' | 'expense'; icon: React.ReactNode; tex
 
 // Avisos do dia no Início: dias sem cadastrar, vencimentos próximos, orçamento estourando, fatura vencendo
 export function AlertsCard() {
-  const { transactions, categories, recurringItems, accounts, isRecurringPaid } = useFinanceData()
+  const { transactions, balanceTransactions, pendingImports, categories, recurringItems, accounts, isRecurringPaid } = useFinanceData()
   const { profile } = useProfile()
   const { me, ownerOf } = usePeople()
   const { showValues } = useUI()
@@ -23,6 +23,16 @@ export function AlertsCard() {
   const alerts = useMemo<Alert[]>(() => {
     const now = new Date()
     const list: Alert[] = []
+    // 0) Importados do banco esperando revisão
+    if (pendingImports.length) {
+      list.push({
+        key: 'review',
+        tone: 'warn',
+        icon: <Inbox size={18} />,
+        text: `${pendingImports.length} lançamento${pendingImports.length > 1 ? 's' : ''} do banco para revisar.`,
+        to: '/revisar',
+      })
+    }
     const money = (v: number) => (showValues ? formatBRL(v) : 'R$ •••')
 
     // 1) Eu sem cadastrar há X dias
@@ -105,7 +115,7 @@ export function AlertsCard() {
 
     // 4) Faturas fechadas vencendo em até 3 dias
     for (const card of accounts.filter(a => a.type === 'credit_card' && !a.is_archived)) {
-      const { closed } = cardInvoices(card, transactions)
+      const { closed } = cardInvoices(card, balanceTransactions)
       const days = differenceInCalendarDays(parseTxDate(closed.due), now)
       if (closed.total > 0 && days >= 0 && days <= 3) {
         list.push({
@@ -118,7 +128,7 @@ export function AlertsCard() {
       }
     }
     return list
-  }, [transactions, categories, recurringItems, accounts, isRecurringPaid, profile, me, ownerOf, showValues])
+  }, [transactions, balanceTransactions, pendingImports, categories, recurringItems, accounts, isRecurringPaid, profile, me, ownerOf, showValues])
 
   if (alerts.length === 0) return null
 

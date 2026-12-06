@@ -10,6 +10,7 @@ import Analytics from './pages/Analytics'
 import { Recurring } from './pages/Recurring'
 import { Settings } from './pages/Settings'
 import { Accounts } from './pages/Accounts'
+import { Review } from './pages/Review'
 import { Layout } from './components/Layout'
 import { UIProvider } from './contexts/UIContext'
 import { ToastProvider } from './contexts/ToastContext'
@@ -64,6 +65,7 @@ function App() {
                   <Route path="/analise" element={page(<Analytics />)} />
                   <Route path="/calculadora" element={page(<Calculator />)} />
                   <Route path="/contas" element={page(<Accounts />)} />
+                  <Route path="/revisar" element={page(<Review />)} />
                   <Route path="/perfil" element={page(<Settings />)} />
                   {/* Endereços antigos (PWA instalado / favoritos) */}
                   <Route path="/contas-fixas" element={<Navigate to="/recorrentes" replace />} />

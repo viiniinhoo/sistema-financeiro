@@ -12,6 +12,21 @@ se algo não bater, nada é gravado.
 | 2 | `migrations/02_contas_recorrentes_open_finance.sql` | Contas/cartões, recorrentes, regras de categoria, base do Open Finance; colunas novas em lançamentos | Só acrescenta e preenche colunas novas |
 | 3 | `migrations/03_regras_de_acesso.sql` | Troca as regras abertas por "só membros do lar" | Só regras de acesso |
 | 3b | `migrations/03b_reverter_regras.sql` | Emergência: desfaz o 3 | Só regras de acesso |
+| 4 | `migrations/04_sincronizar_recorrentes.sql` | Mantém recorrentes em dia com as tabelas antigas | Só acrescenta |
+| 5 | `migrations/05_open_finance_importacao.sql` | Data de corte e último erro nas conexões; status `ignored` nos lançamentos | Só acrescenta |
+
+## Open Finance (função `pluggy-sync`)
+
+Código em `functions/pluggy-sync/index.ts`. Publicar em **Edge Functions → Deploy a new function → Via editor**,
+com o nome `pluggy-sync`, colando o código (deixe "Verify JWT" ligado). Ou pela linha de comando:
+`supabase functions deploy pluggy-sync`.
+
+As chaves do Meu Pluggy ficam **só** nos segredos da função (Edge Functions → Secrets), uma trinca por pessoa:
+`PLUGGY_<NOME>_CLIENT_ID`, `PLUGGY_<NOME>_CLIENT_SECRET` e `PLUGGY_<NOME>_EMAIL` (o e-mail de login no app).
+Nunca no banco, no código ou no Git.
+
+O que vem do banco entra como `pending_review` e só conta nas telas depois de confirmado em **Revisar importados**.
+"Ignorar" muda para `ignored`: o lançamento fica guardado, fora das contas, e não volta a ser importado.
 
 ## Referência do diagnóstico (06/12/2026)
 
