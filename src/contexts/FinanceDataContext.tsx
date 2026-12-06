@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext'
 import { useToast } from './ToastContext'
 import { dateForDayInMonth, isInMonth } from '../lib/finance'
 import { looksLikeRecurring } from '../lib/recurring'
+import { nextInstallments } from '../lib/installments'
 import type {
   Account,
   BankConnection,
@@ -519,6 +520,27 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
       showToast(ERRO_SALVAR, 'error')
       return false
     }
+
+    // Compra parcelada confirmada (ex.: "1/10" vinda do cartão): cria as parcelas seguintes
+    if (changes.status === 'confirmed') {
+      let created = 0
+      for (const t of allTransactions.filter(t => ids.includes(t.id) && t.status === 'pending_review')) {
+        const confirmed = { ...t, ...payload } as Transaction
+        const groupId = t.installment_group_id ?? crypto.randomUUID()
+        const rows = nextInstallments(confirmed, groupId)
+        if (!rows.length) continue
+        const ins = await supabase.from('transactions').insert(rows)
+        if (ins.error) {
+          console.error('Erro ao criar parcelas seguintes:', ins.error)
+          showToast(`Confirmado, mas não consegui criar as próximas parcelas de “${t.description}”.`, 'error')
+          continue
+        }
+        await supabase.from('transactions').update({ installment_group_id: groupId }).eq('id', t.id)
+        created += rows.length
+      }
+      if (created) showToast(`${created} parcela${created > 1 ? 's' : ''} futura${created > 1 ? 's' : ''} criada${created > 1 ? 's' : ''} nos próximos meses`, 'success')
+    }
+
     await refreshData()
     return true
   }
