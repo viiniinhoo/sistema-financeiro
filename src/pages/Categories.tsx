@@ -7,6 +7,7 @@ import { useToast } from '../contexts/ToastContext'
 import { CategorySheet } from '../components/CategorySheet'
 import { AddTransaction } from '../components/AddTransaction'
 import { isInMonth, parseAmount } from '../lib/finance'
+import { usePeople } from '../hooks/usePeople'
 import { Amount, Button, Card, ConfirmSheet, EmptyState, EyeToggle, Field, MonthSwitcher, Page, ProgressBar, Segmented, Sheet, TopBar } from '../components/ui'
 import { cx, inputClass } from '../components/ui/styles'
 import type { Category, Transaction, TransactionType } from '../types/finance'
@@ -22,7 +23,17 @@ const LABELS: Record<TransactionType, { tab: string; one: string; limit: string 
 const matches = (t: Transaction, c: Category) => t.category_id === c.id || (!t.category_id && t.category === c.name)
 
 export function Categories() {
-  const { categories, transactions, upsertCategory, deleteCategory } = useFinanceData()
+  const { categories, transactions: allTransactions, upsertCategory, deleteCategory } = useFinanceData()
+  // Quem gastou: Nosso (tudo) / Meu / da outra pessoa
+  const { people, ownerOf, defaultScope } = usePeople()
+  const [picked, setScope] = useState<string | null>(null)
+  const scope = picked ?? defaultScope ?? 'all'
+  const transactions = useMemo(
+    () => (scope === 'all' ? allTransactions : allTransactions.filter(t => ownerOf(t) === scope)),
+    [allTransactions, scope, ownerOf]
+  )
+  // O limite é do casal: na visão de uma pessoa mostra só quanto ela gastou
+  const limitOf = (c: Category) => (scope === 'all' ? Number(c.budget_limit) || 0 : 0)
   const { month, setMonth } = useUI()
   const { showToast } = useToast()
   const [type, setType] = useState<TransactionType>('expense')
@@ -56,10 +67,10 @@ export function Categories() {
   const archived = rows.filter(r => r.cat.is_archived)
 
   const totalSpent = active.reduce((s, r) => s + r.spent, 0)
-  const totalLimit = active.reduce((s, r) => s + (Number(r.cat.budget_limit) || 0), 0)
+  const totalLimit = active.reduce((s, r) => s + limitOf(r.cat), 0)
   const left = totalLimit - totalSpent
 
-  const hasAnyTransaction = (c: Category) => transactions.some(t => matches(t, c))
+  const hasAnyTransaction = (c: Category) => allTransactions.some(t => matches(t, c))
 
   const save = async () => {
     if (!form?.name?.trim()) {
@@ -93,6 +104,14 @@ export function Categories() {
         }
       />
       <Page>
+        {people.length > 1 && (
+          <Segmented
+            value={scope}
+            onChange={setScope}
+            className="mb-3 md:max-w-sm"
+            options={[{ value: 'all', label: 'Nosso' }, ...people.map(p => ({ value: p.userId, label: p.isMe ? 'Meu' : p.name }))]}
+          />
+        )}
         <Segmented<TransactionType>
           value={type}
           onChange={setType}
@@ -131,7 +150,7 @@ export function Categories() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {active.map(({ cat, spent, count }) => {
-              const limit = Number(cat.budget_limit) || 0
+              const limit = limitOf(cat)
               const over = type === 'expense' && limit > 0 && spent > limit
               const near = type === 'expense' && limit > 0 && !over && spent >= limit * 0.9
               return (

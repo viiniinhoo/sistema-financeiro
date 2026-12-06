@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, TrendingUp, Zap, Target } from 'lucide-rea
 import { useFinanceData } from '../hooks/useFinanceData'
 import { useUI } from '../contexts/UIContext'
 import { formatBRL, isInMonth, summarize } from '../lib/finance'
+import { usePeople } from '../hooks/usePeople'
 import { Amount, Card, EyeToggle, IconTile, MonthSwitcher, Page, SectionTitle, Segmented, TopBar } from '../components/ui'
 import { cx } from '../components/ui/styles'
 
@@ -19,7 +20,15 @@ const tooltipStyle = {
 }
 
 export default function Analytics() {
-  const { transactions, categories } = useFinanceData()
+  const { transactions: allTransactions, categories } = useFinanceData()
+  // Quem gastou: Nosso (tudo) / Meu / da outra pessoa
+  const { people, ownerOf, defaultScope } = usePeople()
+  const [picked, setScope] = useState<string | null>(null)
+  const scope = picked ?? defaultScope ?? 'all'
+  const transactions = useMemo(
+    () => (scope === 'all' ? allTransactions : allTransactions.filter(t => ownerOf(t) === scope)),
+    [allTransactions, scope, ownerOf]
+  )
   const { month, setMonth, showValues } = useUI()
   const [distType, setDistType] = useState<'expense' | 'investment'>('expense')
   const money = (v: unknown) => (showValues ? formatBRL(Number(v) || 0) : 'R$ •••')
@@ -103,6 +112,14 @@ export default function Analytics() {
         }
       />
       <Page>
+        {people.length > 1 && (
+          <Segmented
+            value={scope}
+            onChange={setScope}
+            className="mb-3 md:max-w-sm"
+            options={[{ value: 'all', label: 'Nosso' }, ...people.map(p => ({ value: p.userId, label: p.isMe ? 'Meu' : p.name }))]}
+          />
+        )}
         <div className="md:grid md:grid-cols-2 md:gap-6 md:items-start">
           <div>
             {/* Acumulado desde o início */}
