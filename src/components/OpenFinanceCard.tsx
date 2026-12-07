@@ -163,7 +163,7 @@ export function OpenFinanceCard() {
             <input type="date" className={inputClass} value={importFrom} onChange={e => setImportFrom(e.target.value)} />
           </Field>
           <p className="text-xs text-muted">
-            Os lançamentos chegam para revisão e só entram nas contas depois que você confirmar.
+            Os lançamentos chegam para revisão e só contam como gasto ou receita depois que você confirmar.
           </p>
         </div>
       </Sheet>

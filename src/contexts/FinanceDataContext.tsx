@@ -61,7 +61,8 @@ type FinanceDataContextType = {
   callPluggy: (action: 'status' | 'link' | 'sync', payload?: Record<string, unknown>) => Promise<PluggyResult>
   // Confirma ou ignora importados (nunca apaga). Ex.: { status: 'confirmed', category_id }
   reviewImports: (ids: string[], changes: Partial<Transaction>) => Promise<boolean>
-  // Confirmados + importados em revisão ligados a contas: é o que o saldo do banco mostra
+  // Todos os lançamentos, inclusive ignorados: saldo das contas e fatura (ignorar tira dos gastos,
+  // mas o dinheiro da fatura paga, da caixinha ou da transferência saiu de verdade da conta)
   balanceTransactions: Transaction[]
 }
 
@@ -109,7 +110,7 @@ export function FinanceDataProvider({ children }: { children: React.ReactNode })
   const transactions = useMemo(() => allTransactions.filter(t => !t.status || t.status === 'confirmed'), [allTransactions])
   const pendingImports = useMemo(() => allTransactions.filter(t => t.status === 'pending_review'), [allTransactions])
   const ignoredImports = useMemo(() => allTransactions.filter(t => t.status === 'ignored'), [allTransactions])
-  const balanceTransactions = useMemo(() => allTransactions.filter(t => t.status !== 'ignored'), [allTransactions])
+  const balanceTransactions = allTransactions
   const [categories, setCategories] = useState<Category[]>([])
   const [recurringItems, setRecurringItems] = useState<RecurringItem[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])

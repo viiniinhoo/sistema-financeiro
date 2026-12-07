@@ -260,13 +260,14 @@ async function syncConnection(
     }
     imported += rows.length
 
-    // Saldo: ajusta o saldo inicial para o saldo do app bater com o saldo do banco hoje
+    // Saldo: ajusta o saldo inicial para o saldo do app bater com o saldo do banco hoje.
+    // Conta todos os lançamentos ligados à conta, inclusive os ignorados: ignorar tira dos gastos
+    // e receitas (fatura paga, caixinha, transferência), mas o dinheiro saiu ou entrou de verdade.
     if (!acc.isCard && typeof acc.p.balance === 'number') {
       const { data: linked } = await db
         .from('transactions')
         .select('amount, type, date')
         .eq('account_id', acc.appId)
-        .in('status', ['confirmed', 'pending_review'])
         .lte('date', ymd(new Date()))
       const net = (linked ?? []).reduce(
         (s, t) => s + (t.type === 'income' ? 1 : -1) * (Number(t.amount) || 0),

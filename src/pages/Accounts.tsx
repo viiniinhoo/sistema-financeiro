@@ -192,7 +192,11 @@ export function Accounts() {
                         </div>
                         {closedPending && (
                           <div className="text-right">
-                            <p className="text-xs text-warn font-semibold">Anterior, fechou {dm(inv.closed.closing)} · vence {dm(inv.closed.due)}</p>
+                            {inv.paidByBank ? (
+                              <p className="text-xs text-income font-semibold">Anterior paga · fechou {dm(inv.closed.closing)}</p>
+                            ) : (
+                              <p className="text-xs text-warn font-semibold">Anterior, fechou {dm(inv.closed.closing)} · vence {dm(inv.closed.due)}</p>
+                            )}
                             <Amount value={inv.closed.total} className="block text-base font-semibold text-ink" />
                           </div>
                         )}

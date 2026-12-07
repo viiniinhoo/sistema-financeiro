@@ -16,7 +16,9 @@ const today = () => ymd(new Date())
 const dayIn = (ref: Date, day: number) =>
   new Date(ref.getFullYear(), ref.getMonth(), Math.min(Math.max(1, day), getDaysInMonth(ref)), 12)
 
-// Saldo de hoje: saldo inicial + entradas − saídas dos lançamentos ligados à conta (até hoje)
+// Saldo de hoje: saldo inicial + entradas − saídas dos lançamentos ligados à conta (até hoje).
+// Conta também os ignorados (fatura paga, caixinha, transferência): saíram de verdade da conta,
+// e é assim que a sincronização acerta o saldo inicial para bater com o banco.
 export function accountBalance(acc: Account, txs: Transaction[]) {
   const t0 = today()
   let bal = Number(acc.initial_balance) || 0
@@ -52,7 +54,7 @@ export function invoiceFor(card: Account, txs: Transaction[], closingRef: Date):
 
   const s = ymd(start)
   const c = ymd(closing)
-  const items = txs.filter(t => t.account_id === card.id && t.date.slice(0, 10) >= s && t.date.slice(0, 10) <= c)
+  const items = txs.filter(t => t.account_id === card.id && t.status !== 'ignored' && t.date.slice(0, 10) >= s && t.date.slice(0, 10) <= c)
   const total = items.reduce((sum, t) => sum + (t.type === 'income' ? -1 : 1) * (Number(t.amount) || 0), 0)
   return { start: s, closing: c, due: ymd(due), total, items }
 }
@@ -64,14 +66,19 @@ export function cardInvoices(card: Account, txs: Transaction[]) {
   const openRef = today() <= closingThisMonth ? now : addMonths(now, 1)
   const open = invoiceFor(card, txs, openRef)
   const closed = invoiceFor(card, txs, addMonths(openRef, -1))
-  // Limite usado: tudo que ainda não foi pago. A fatura fechada conta enquanto não passou o vencimento;
-  // depois dele, considera-se paga. Parcelas futuras também ocupam o limite.
-  const closedPaid = closed.due < today()
+  // Fatura fechada paga: o banco mandou o pagamento no próprio cartão depois do fechamento
+  // (entra já ignorado) somando o total, ou já passou do vencimento.
+  const paidAmount = txs
+    .filter(t => t.account_id === card.id && t.status === 'ignored' && t.type === 'income' && t.date.slice(0, 10) > closed.closing)
+    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0)
+  const paidByBank = closed.total > 0 && paidAmount >= closed.total - 1
+  const closedPaid = paidByBank || closed.due < today()
+  // Limite usado: tudo que ainda não foi pago. Parcelas futuras também ocupam o limite.
   const used = txs
-    .filter(t => t.account_id === card.id)
+    .filter(t => t.account_id === card.id && t.status !== 'ignored')
     .filter(t => (closedPaid ? t.date.slice(0, 10) > closed.closing : t.date.slice(0, 10) >= closed.start))
     .reduce((sum, t) => sum + (t.type === 'income' ? -1 : 1) * (Number(t.amount) || 0), 0)
-  return { open, closed, used }
+  return { open, closed, used, closedPaid, paidByBank }
 }
 
 // Data do cartão em que uma compra entra, para a prévia no lançamento
