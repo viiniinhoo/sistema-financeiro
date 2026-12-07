@@ -81,7 +81,23 @@ export function OpenFinanceCard() {
 
   return (
     <section className="mb-5">
-      <SectionTitle>Open Finance</SectionTitle>
+      <SectionTitle
+        action={
+          mine.length > 1 && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => sync()}
+              className="text-sm font-medium text-accent py-1 px-1 -mr-1 flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw size={15} className={cx(busy === 'all' && 'animate-spin')} />
+              {busy === 'all' ? 'Atualizando…' : 'Atualizar todos'}
+            </button>
+          )
+        }
+      >
+        Open Finance
+      </SectionTitle>
       <Card className="px-4 divide-y divide-line">
         {pendingImports.length > 0 && (
           <button type="button" onClick={() => navigate('/revisar')} className="w-full flex items-center gap-3 py-3 text-left active:opacity-60">
@@ -114,7 +130,7 @@ export function OpenFinanceCard() {
               onClick={() => sync(c.id)}
               className="w-9 h-9 rounded-full bg-surface-2 text-ink flex items-center justify-center shrink-0 disabled:opacity-50"
             >
-              <RefreshCw size={16} className={cx(busy === c.id && 'animate-spin')} />
+              <RefreshCw size={16} className={cx((busy === c.id || busy === 'all') && 'animate-spin')} />
             </button>
           </div>
         ))}
