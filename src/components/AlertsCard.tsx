@@ -132,7 +132,8 @@ export function AlertsCard({ scope = 'all' }: { scope?: string }) {
 
     // 4) Faturas fechadas vencendo em até 3 dias
     for (const card of accounts.filter(a => a.type === 'credit_card' && !a.is_archived && (isAll || a.owner_user_id === scope))) {
-      const { closed } = cardInvoices(card, balanceTransactions)
+      const { closed, paidByBank } = cardInvoices(card, balanceTransactions)
+      if (paidByBank) continue
       const days = differenceInCalendarDays(parseTxDate(closed.due), now)
       if (closed.total > 0 && days >= 0 && days <= 3) {
         list.push({

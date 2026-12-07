@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { differenceInCalendarDays, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { AlertTriangle, Check, CheckCheck, Inbox, PiggyBank, Repeat, Search, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, CreditCard, Inbox, PiggyBank, Repeat, Search, X } from 'lucide-react'
 import { useFinanceData } from '../hooks/useFinanceData'
 import { usePeople } from '../hooks/usePeople'
 import { useToast } from '../contexts/ToastContext'
@@ -27,6 +27,13 @@ function matchesSearch(t: Transaction, q: string) {
 // Não é gasto nem receita. O rendimento ("Remuneração…") é ganho de verdade e fica de fora.
 const isSavingsMove = (t: Transaction) =>
   /\brdb\b|caixinha|cofrinho|aplica[cç][aã]o autom|resgate autom/i.test(t.description) && !/remunera|rendimento/i.test(t.description)
+
+// Pagamento da fatura saindo da conta: os gastos já estão no cartão, então não é gasto de novo.
+// Ignorar não muda o saldo da conta (o saldo conta os ignorados).
+const BILL_NOTE = 'Parece pagamento de fatura de cartão'
+const isBillPayment = (t: Transaction) =>
+  t.type === 'expense' &&
+  (t.notes === BILL_NOTE || /pagamento.{0,12}fatura|pgto.{0,6}fatura|pag\.? fatura/i.test(t.description))
 
 // Caixa de revisão do Open Finance: nada entra nas contas sem passar por aqui.
 // Confirmar = vira lançamento normal. Ignorar = fica guardado, fora das contas, e não volta a ser importado.
@@ -113,7 +120,8 @@ export function Review() {
 
   const catOf = (t: Transaction) => cats[t.id] ?? t.category_id ?? recurringOf.get(t.id)?.category_id ?? ''
   const savings = items.filter(isSavingsMove)
-  const safe = items.filter(t => !dupOf.has(t.id) && !transferOf.has(t.id) && !t.notes && !isSavingsMove(t))
+  const bills = items.filter(t => isBillPayment(t) && !isSavingsMove(t))
+  const safe = items.filter(t => !dupOf.has(t.id) && !transferOf.has(t.id) && !t.notes && !isSavingsMove(t) && !isBillPayment(t))
 
   const confirm = async (list: Transaction[]) => {
     setBusy(true)
@@ -138,16 +146,18 @@ export function Review() {
 
   const ignore = async (t: Transaction) => {
     setBusy(true)
-    if (await reviewImports([t.id], { status: 'ignored' })) showToast('Ignorado. Não entra nas contas.', 'success')
+    if (await reviewImports([t.id], { status: 'ignored' })) showToast('Ignorado: não conta como gasto nem receita.', 'success')
     setBusy(false)
   }
 
-  const ignoreSavings = async () => {
+  const ignoreAll = async (list: Transaction[], message: string) => {
     setBusy(true)
-    if (await reviewImports(savings.map(t => t.id), { status: 'ignored' }))
-      showToast(`${savings.length} movimentações da caixinha ignoradas. Nada foi apagado.`, 'success')
+    if (await reviewImports(list.map(t => t.id), { status: 'ignored' })) showToast(message, 'success')
     setBusy(false)
   }
+  const ignoreSavings = () => ignoreAll(savings, `${savings.length} movimentações da caixinha ignoradas. Nada foi apagado.`)
+  const ignoreBills = () =>
+    ignoreAll(bills, `${bills.length === 1 ? '1 pagamento de fatura ignorado' : `${bills.length} pagamentos de fatura ignorados`}. O saldo da conta não muda.`)
 
   const accountName = (id: string | null) => accounts.find(a => a.id === id)?.name
 
@@ -211,7 +221,7 @@ export function Review() {
             <p className="text-sm text-muted mb-3 px-1">
               Confira a categoria e confirme. Se você já tinha lançado à mão, toque em <b className="text-ink">Ignorar</b>: nada é apagado.
             </p>
-            {(safe.length > 1 || savings.length > 0) && (
+            {(safe.length > 1 || savings.length > 0 || bills.length > 0) && (
               <div className="flex flex-col md:flex-row gap-2 mb-4">
                 {safe.length > 1 && (
                   <Button className="md:max-w-sm" disabled={busy} onClick={() => confirm(safe)}>
@@ -223,14 +233,20 @@ export function Review() {
                     <PiggyBank size={18} /> Ignorar {savings.length} da caixinha
                   </Button>
                 )}
+                {bills.length > 0 && (
+                  <Button variant="secondary" className="md:max-w-sm" disabled={busy} onClick={ignoreBills}>
+                    <CreditCard size={18} /> Ignorar {bills.length === 1 ? '1 pagamento' : `${bills.length} pagamentos`} de fatura
+                  </Button>
+                )}
               </div>
             )}
 
             <div className="space-y-2.5 md:grid md:grid-cols-2 md:gap-3 md:space-y-0">
               {items.map(t => {
                 const savingsMove = isSavingsMove(t)
-                const transfer = savingsMove ? undefined : transferOf.get(t.id)
-                const dup = transfer || savingsMove ? undefined : dupOf.get(t.id)
+                const billPay = !savingsMove && isBillPayment(t)
+                const transfer = savingsMove || billPay ? undefined : transferOf.get(t.id)
+                const dup = transfer || savingsMove || billPay ? undefined : dupOf.get(t.id)
                 const usable = categories.filter(c => !c.is_archived && c.type === (t.type === 'income' ? 'income' : 'expense'))
                 return (
                   <Card key={t.id} className="p-4">
@@ -255,12 +271,14 @@ export function Review() {
                       />
                     </div>
 
-                    {(savingsMove || transfer || dup || t.notes) && (
+                    {(savingsMove || billPay || transfer || dup || t.notes) && (
                       <div className="mt-3 rounded-xl bg-warn-soft border border-warn-line text-warn text-xs px-3 py-2 flex gap-2">
                         <AlertTriangle size={15} className="shrink-0 mt-px" />
                         <span>
                           {savingsMove
                             ? `Movimentação da caixinha (${t.type === 'expense' ? 'dinheiro guardado' : 'dinheiro resgatado'}): não é gasto nem receita. Ignore.`
+                            : billPay
+                            ? 'Pagamento de fatura: os gastos já estão no cartão. Ignore; o saldo da conta continua certo.'
                             : transfer && ownerOf(transfer) === ownerOf(t)
                             ? `Parece transferência entre ${ownerOf(t) === me?.userId ? 'suas contas' : `contas de ${nameOf(t)}`}: ${t.type === 'expense' ? 'entrada' : 'saída'} em ${accountName(transfer.account_id) ?? 'outra conta'} em ${format(parseTxDate(transfer.date), 'dd/MM')}. Ignore os dois lados.`
                             : transfer
@@ -272,7 +290,7 @@ export function Review() {
                       </div>
                     )}
 
-                    {!savingsMove && !transfer && !dup && !t.notes && recurringOf.get(t.id) && (
+                    {!savingsMove && !billPay && !transfer && !dup && !t.notes && recurringOf.get(t.id) && (
                       <div className="mt-3 rounded-xl bg-primary-soft text-accent text-xs px-3 py-2 flex gap-2">
                         <Repeat size={15} className="shrink-0 mt-px" />
                         <span>
